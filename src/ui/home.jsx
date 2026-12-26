@@ -1,0 +1,260 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDownToLine, Check, FolderOpen, Play, RotateCcw, Star, X } from 'lucide-react';
+import { Avatar, Empty, call, count, date, size, time, useApp, useLoad } from './lib.jsx';
+import { Place } from './place.jsx';
+import { AccountHome, IncognitoHome, useFollows } from './account.jsx';
+import './home.css';
+
+const bg = (url) => (url ? { backgroundImage: `url("${url}")` } : undefined);
+const long = (s) => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
+export const ago = (t) => {
+  const m = Math.max(0, Math.floor((Date.now() - new Date(t)) / 60000));
+  return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : m < 2880 ? 'yesterday' : m < 43200 ? `${Math.floor(m / 1440)} days ago` : date(new Date(t).getTime());
+};
+const seconds = (text) => {
+  const s = text.trim();
+  return /^\d+(:[0-5]?\d){0,2}$/.test(s) ? s.split(':').reduce((n, p) => n * 60 + Number(p), 0) : null;
+};
+const vodUrl = (id) => `https://www.twitch.tv/videos/${id}`;
+
+// Paste a Twitch link anywhere on a browse screen: channels and streams open, clips preview.
+function usePaste(onClip) {
+  const { go, toast } = useApp();
+  const ref = useRef(onClip);
+  ref.current = onClip;
+  useEffect(() => {
+    const h = async (e) => {
+      if (e.target.closest?.('input, textarea, select') || document.querySelector('dialog[open]')) return;
+      const text = e.clipboardData.getData('text').trim();
+      if (!/twitch\.tv\//i.test(text)) return;
+      try {
+        const r = await call('open', text);
+        if (r.kind === 'channel') go({ view: 'watch', login: r.login });
+        if (r.kind === 'vod') go({ view: 'vod', id: r.id, at: r.at });
+        if (r.kind === 'clip') ref.current({ url: r.url });
+      } catch (err) { toast({ text: err.message, bad: true }); }
+    };
+    document.addEventListener('paste', h);
+    return () => document.removeEventListener('paste', h);
+  }, []);
+}
+
+function Dialog({ label, onClose, className = '', children }) {
+  const ref = useRef();
+  useEffect(() => { ref.current.showModal(); }, []);
+  return <dialog ref={ref} className={`sheet ${className}`} aria-label={label} onClose={onClose} onKeyDown={(e) => e.stopPropagation()} onClick={(e) => e.target === ref.current && ref.current.close()}>{children}</dialog>;
+}
+
+// ---------- live channels ----------
+
+export function LiveCard({ c, lead }) {
+  const { go, account } = useApp();
+  return (
+    <article className={`live-card ${lead ? 'lead' : ''}`}>
+      <button className="stream" aria-label={`Watch ${c.name}`} onClick={() => go({ view: 'watch', login: c.login })}><span className="shot" style={bg(lead ? c.live.preview?.replace(/440x248/, '1280x720') : c.live.preview)}><span className="num onair">Live {long((Date.now() - Date.parse(c.live.startedAt)) / 1000)}</span></span></button>
+      <div className="who"><Avatar c={c} s={36} /><span className="grow"><button className="plain name" onClick={() => go({ view: 'channel', login: c.login })}>{c.name}</button><strong title={c.live.title}>{c.live.title}</strong><span className="dim"><span className="num">{count(c.live.viewers)}</span> watching{c.live.game && `, ${c.live.game}`}</span>{account.subs.includes(c.login) && <span className="sub-tag">Subscribed</span>}</span></div>
+    </article>
+  );
+}
+
+// What you see first depends on the mode: your own streamers when logged in, the biggest ones in incognito. See account.jsx.
+export function Home() {
+  const { account } = useApp();
+  const [game, setGame] = useState(null), [clip, setClip] = useState(null), list = useRef();
+  usePaste(setClip);
+  const top = useLoad(() => call('top', game), [game, account.on]), games = useLoad(() => call('games'), []);
+  const popular = (
+    <section ref={list}>
+      <h2>{game ? `Live in ${game}` : 'Biggest on Twitch right now'}</h2>
+      <div className="chips">{game && <button className="on" onClick={() => setGame(null)}>{game}<X size={12} /></button>}{games.data?.filter((g) => g.name !== game).slice(0, 14).map((g) => <button key={g.name} onClick={() => setGame(g.name)}>{g.title}</button>)}</div>
+      {top.error ? <Empty title="Couldn't load streams">{top.error} <button onClick={top.reload}>Try again</button></Empty>
+        : top.data?.length === 0 ? <Empty title="Nobody is live here">Pick another game.</Empty>
+        : <div className="grid wide">{top.data?.map((c) => <LiveCard key={c.login} c={c} />)}</div>}
+    </section>
+  );
+  const openGame = (g) => { setGame(g); setTimeout(() => list.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0); };
+  return <div className="page">{account.on ? <AccountHome popular={popular} onGame={openGame} /> : <IncognitoHome popular={popular} />}{clip && <ClipDialog clip={clip} onClose={() => setClip(null)} />}</div>;
+}
+
+export function SearchPage({ q }) {
+  const { go } = useApp();
+  const r = useLoad(() => call('search', q), [q]);
+  const direct = !r.loading && /^[a-zA-Z0-9_]{2,25}$/.test(q) && !r.data?.some((c) => c.login === q.toLowerCase());
+  return (
+    <div className="page"><h2>Channels matching "{q}"</h2>
+      {r.error && <Empty title="Search didn't work">{r.error} <button onClick={r.reload}>Try again</button></Empty>}
+      {r.data?.length === 0 && !direct && <Empty title="No channel by that name">Check the spelling and search again.</Empty>}
+      <div className="people">
+        {r.data?.map((c) => <div key={c.login}><button onClick={() => go({ view: 'channel', login: c.login })}><Avatar c={c} s={44} /><span className="grow"><strong>{c.name}</strong><span className="dim">{c.live ? `Live, ${count(c.live.viewers)} watching: ${c.live.title}` : c.lastStreamAt ? `Streamed ${ago(c.lastStreamAt)}` : 'Offline'}</span></span></button>
+          {c.live && <button onClick={() => go({ view: 'watch', login: c.login })}><Play size={15} />Watch</button>}<Follow login={c.login} name={c.name} /></div>)}
+        {direct && <div><button onClick={() => go({ view: 'channel', login: q.toLowerCase() })}><Avatar c={{ name: q }} s={44} /><span className="grow"><strong>{q}</strong><span className="dim">Go to this channel</span></span></button></div>}
+      </div></div>
+  );
+}
+
+function Follow({ login, name }) {
+  const { toast } = useApp(), { app, twitch } = useFollows();
+  const on = app.has(login);
+  if (!on && twitch.has(login)) return <button className="following" disabled title="You follow them on Twitch. To stop, unfollow them there."><Star size={15} fill="currentColor" />Following on Twitch</button>;
+  return <button className={on ? 'following' : ''} title={on ? `Unfollow ${name}` : `Follow ${name}`} onClick={() => call('follow', login, !on).catch((e) => toast({ text: e.message, bad: true }))}><Star size={15} fill={on ? 'currentColor' : 'none'} />{on ? 'Following' : 'Follow'}</button>;
+}
+
+// ---------- one channel ----------
+
+export function Channel({ login }) {
+  const { go, settings, toast } = useApp();
+  const [tab, setTab] = useState('streams'), [period, setPeriod] = useState('LAST_WEEK');
+  const [ask, setAsk] = useState(null), [clip, setClip] = useState(null), [picked, setPicked] = useState(() => new Map());
+  usePaste(setClip);
+  const c = useLoad(() => call('channel', login), [login]);
+  const vods = useLoad(() => call('videos', login), [login]);
+  const clips = useLoad(() => (tab === 'clips' ? call('clips', login, period) : Promise.resolve(null)), [login, tab, period]);
+  const pinned = settings.pinned.includes(login), name = c.data?.name || login;
+  if (c.data === null && !c.loading) return <div className="page"><Empty title={`No channel called ${login}`}>Check the spelling and search again.</Empty></div>;
+  const v = tab === 'streams' ? vods : clips;
+  const pick = (x) => setPicked((old) => { const m = new Map(old); m.has(x.slug) ? m.delete(x.slug) : m.set(x.slug, x); return m; });
+  const saveClips = async (list) => {
+    const left = new Map(picked);
+    let error = null, ok = 0;
+    for (const x of list) try { await call('download', { url: x.url, title: x.title, name }); left.delete(x.slug); ok++; } catch (e) { error = e; }
+    setPicked(left);
+    toast(error ? { text: ok ? `Saving ${ok}, but ${list.length - ok} didn't start. ${error.message}` : error.message, bad: true } : { text: ok === 1 ? 'Saving to your Library' : `Saving ${ok} clips to your Library`, go: { view: 'downloads' } });
+  };
+  return (
+    <div className="page">
+      <header className="about chan-head"><Avatar c={c.data || { name: login }} s={64} /><div className="grow"><h1>{name}</h1><p>{c.error || (c.data?.live ? <><span className="live-word">Live</span> {count(c.data.live.viewers)} watching: {c.data.live.title}</> : c.data ? (c.data.lastStreamAt ? `Streamed ${ago(c.data.lastStreamAt)}` : 'Offline') : '')}</p></div>
+        <button className={pinned ? 'on' : ''} aria-pressed={pinned} onClick={() => call('pin', login, !pinned).catch((e) => toast({ text: e.message, bad: true }))} title="Keeps this channel recording whenever it's live and the app is open">{pinned && <Check size={15} />}Always record</button>
+        {c.data && <button title={`Everything you saved from ${name}`} onClick={() => call('openFolder', { channel: name }).catch((e) => toast({ text: e.message, bad: true }))}><FolderOpen size={15} />Open folder</button>}
+        <Follow login={login} name={name} />
+        {c.data?.live && <button className="primary" onClick={() => go({ view: 'watch', login })}><Play size={15} fill="currentColor" />Watch live</button>}</header>
+      <div className="row"><div className="seg"><button aria-pressed={tab === 'streams'} onClick={() => setTab('streams')}>Past streams</button><button aria-pressed={tab === 'clips'} onClick={() => setTab('clips')}>Top clips</button></div>
+        {tab === 'clips' && <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Period"><option value="LAST_DAY">Today</option><option value="LAST_WEEK">This week</option><option value="LAST_MONTH">This month</option><option value="ALL_TIME">All time</option></select>}</div>
+      {v.loading && !v.data && <p className="dim">Loading</p>}
+      {v.error && <Empty title="Couldn't load this">{v.error} <button onClick={v.reload}>Try again</button></Empty>}
+      {!v.loading && v.data?.length === 0 && <Empty title={tab === 'streams' ? 'No past streams' : 'No clips in this period'}>{tab === 'streams' ? 'This channel may not save its streams on Twitch, or may keep them for subscribers.' : 'Pick a longer period.'}</Empty>}
+      {tab === 'streams' && <Streams list={vods.data} onDownload={(x) => setAsk({ kind: 'vod', id: x.id, url: vodUrl(x.id), title: x.title, name, duration: x.duration, chapters: x.chapters })} />}
+      {tab === 'clips' && !clips.loading && <div className="grid clips">{clips.data?.map((x) => (
+        <article key={x.slug} className={picked.has(x.slug) ? 'clip picked' : 'clip'}>
+          <button className="stream" aria-label={`Play ${x.title}`} onClick={() => setClip(x)}><span className="shot" style={bg(x.preview)}><span className="num dur">{time(x.duration)}</span></span></button>
+          <label className="tick"><input type="checkbox" checked={picked.has(x.slug)} onChange={() => pick(x)} aria-label={`Select ${x.title}`} /></label>
+          <div className="row top"><div className="grow"><strong title={x.title}>{x.title}</strong><span className="dim">{count(x.views)} views, {ago(x.createdAt)}{x.by && <><br />Clipped by {x.by}</>}</span></div>
+            <button className="icon" title="Save to library" aria-label={`Save ${x.title} to library`} onClick={() => saveClips([x])}><ArrowDownToLine size={16} /></button></div>
+        </article>))}</div>}
+      {picked.size > 0 && <div className="picks"><span className="num">{picked.size} selected</span><button onClick={() => setPicked(new Map())}>Clear</button><button className="primary" onClick={() => saveClips([...picked.values()])}><ArrowDownToLine size={16} />{picked.size === 1 ? 'Save clip' : `Save ${picked.size} clips`}</button></div>}
+      {ask && <DownloadDialog item={ask} onClose={() => setAsk(null)} />}
+      {clip && <ClipDialog clip={clip} name={name} onClose={() => setClip(null)} />}
+    </div>
+  );
+}
+
+// Each stream is a bar: as long as the stream was, split by game. Clicking a part starts there.
+function Streams({ list, onDownload }) {
+  const { go } = useApp();
+  if (!list?.length) return null;
+  const longest = Math.max(...list.map((v) => v.duration), 1);
+  const colors = new Map();
+  const color = (g) => { if (!g) return 'x'; if (!colors.has(g)) colors.set(g, colors.size % 5); return colors.get(g); };
+  return (
+    <div className="vods">{list.map((v) => {
+      const parts = v.chapters?.length ? v.chapters : [{ start: 0, end: v.duration, title: v.game }];
+      const play = (at) => go({ view: 'vod', id: v.id, at: Math.floor(at) });
+      return (
+        <article key={v.id}>
+          <button className="stream" aria-label={`Watch ${v.title}`} onClick={() => play(0)}><span className="shot" style={bg(v.preview)}>{v.recording && <span className="onair">Live now</span>}</span></button>
+          <div className="grow"><button className="plain name" onClick={() => play(0)}>{v.title || 'Untitled stream'}</button>
+            <p className="dim num">{date(Date.parse(v.publishedAt))}, {v.recording ? `${long(v.duration)} so far` : long(v.duration)}, {count(v.views)} views</p>
+            <div className="parts" style={{ width: `${Math.max(14, (v.duration / longest) * 100)}%` }}>{parts.map((p, i) => <button key={i} className={`part g${color(p.title)}`} style={{ flexGrow: Math.max(1, p.end - p.start) }} title={`${p.title || 'Stream'}, ${long(p.end - p.start)}. Start at ${time(p.start)}`} aria-label={`Watch from ${time(p.start)}, ${p.title || 'start'}`} onClick={() => play(p.start)}><span>{p.title}</span></button>)}</div></div>
+          <button onClick={() => onDownload(v)}><ArrowDownToLine size={16} />Download</button>
+        </article>);
+    })}</div>
+  );
+}
+
+// ---------- dialogs ----------
+
+function DownloadDialog({ item, onClose }) {
+  const { toast, settings: { downloadQuality: usual } } = useApp();
+  const info = useLoad(() => (item.qualities ? Promise.resolve(item) : call('linkInfo', item.url)), [item.url]);
+  const total = item.duration || 0;
+  const [from, setFrom] = useState(time(item.at || 0)), [to, setTo] = useState(time(total)), [quality, setQuality] = useState(''), [error, setError] = useState(null), [busy, setBusy] = useState(false);
+  const a = seconds(from), b = seconds(to), whole = a === 0 && b >= Math.floor(total);
+  const bad = a == null || b == null ? 'Write times like 1:02:30.' : b > total + 1 ? `This stream is only ${time(total)} long.` : a >= b ? 'The start has to come before the end.' : null;
+  const chapters = item.chapters?.length ? item.chapters : info.data?.chapters || [];
+  const submit = async (e) => {
+    e.preventDefault();
+    if (bad || busy) return;
+    setBusy(true);
+    try {
+      await call('download', { url: item.url, title: item.title, name: item.name, quality: quality || undefined, ...(whole ? {} : { start: a, end: b }) });
+      toast({ text: whole ? 'Downloading the whole stream' : `Downloading ${time(b - a)} of the stream`, go: { view: 'downloads' } });
+      onClose();
+    } catch (err) { setError(err.message); setBusy(false); }
+  };
+  return (
+    <Dialog label={`Download ${item.title}`} onClose={onClose}>
+      <form onSubmit={submit}><h2>{item.title}</h2>
+        <div className="fields"><label>From<input className="num" value={from} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setFrom(e.target.value)} /></label><label>To<input className="num" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <label>Quality<select value={quality} onChange={(e) => setQuality(e.target.value)}><option value="">{usual === 'best' ? 'Best' : `Up to ${usual}p`}</option>{info.data?.qualities.map((q) => <option key={q.id} value={q.id}>{q.height}p{q.fps > 30 ? q.fps : ''}{q.codec !== 'h264' ? ` ${q.codec}` : ''}</option>)}</select></label></div>
+        {chapters.length > 1 && <div className="chips"><button type="button" onClick={() => { setFrom('0:00'); setTo(time(total)); }}>Whole stream</button>{chapters.map((c, i) => <button type="button" key={i} onClick={() => { setFrom(time(c.start)); setTo(time(Math.min(c.end, total))); }}>{c.title || 'Part'} <span className="dim num">{long(c.end - c.start)}</span></button>)}</div>}
+        <p role="status" className={bad || error ? 'problem' : 'dim num'}>{error || bad || (whole ? `The whole stream, ${long(total)}` : `${time(b - a)} of the stream`)}</p>
+        <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!!bad || busy}><ArrowDownToLine size={16} />Download</button></div></form>
+    </Dialog>
+  );
+}
+
+function ClipDialog({ clip, name, onClose }) {
+  const { toast, settings } = useApp();
+  const info = useLoad(() => call('linkInfo', clip.url), [clip.url]);
+  const title = clip.title || info.data?.title || 'Twitch clip';
+  const video = useRef();
+  useEffect(() => { if (video.current) { video.current.volume = settings.volume; video.current.muted = settings.muted; } }, [info.data]);
+  const save = () => call('download', { url: clip.url, title, name: name || info.data?.name }).then(() => { toast({ text: 'Saving to your Library', go: { view: 'downloads' } }); onClose(); }, (e) => toast({ text: e.message, bad: true }));
+  return (
+    <Dialog label={title} onClose={onClose} className="player">
+      <div className="screen" style={bg(clip.preview)}>{info.data?.src && <video ref={video} src={info.data.src} controls autoPlay />}{info.error && <p>{info.error}</p>}</div>
+      <div className="row"><div className="grow"><h2>{title}</h2><p className="dim">{[name || info.data?.name, clip.by && `clipped by ${clip.by}`].filter(Boolean).join(', ')}</p></div><button onClick={onClose}>Close</button><button className="primary" onClick={save}><ArrowDownToLine size={16} />Save to library</button></div>
+    </Dialog>
+  );
+}
+
+// ---------- downloads ----------
+
+const ORDER = { running: 0, queued: 1, failed: 2, done: 3, cancelled: 4 };
+
+export function Downloads() {
+  const { downloads, go, toast } = useApp();
+  const [url, setUrl] = useState(''), [ask, setAsk] = useState(null), [busy, setBusy] = useState(false);
+  const act = (...a) => call(...a).catch((e) => toast({ text: e.message, bad: true }));
+  const add = async (text) => {
+    setBusy(true);
+    try {
+      const r = await call('open', text);
+      if (r.kind === 'vod') { const i = await call('linkInfo', text); setAsk({ ...i, at: r.at }); }
+      else if (r.kind === 'clip') { await call('download', { url: r.url }); toast({ text: 'Saving to your Library', go: { view: 'downloads' } }); }
+      else throw new Error('Paste a link to a past stream or a clip.');
+      setUrl('');
+    } catch (e) { toast({ text: e.message, bad: true }); }
+    setBusy(false);
+  };
+  const list = downloads.filter((d) => d.state !== 'removed').sort((a, b) => ORDER[a.state] - ORDER[b.state] || (a.state === 'queued' ? a.at - b.at : b.at - a.at));
+  const finished = list.filter((d) => ['done', 'cancelled'].includes(d.state));
+  const says = (d) => {
+    const part = d.start != null ? `${time(d.start)} to ${time(d.end)}` : d.kind === 'vod' ? 'Whole stream' : 'Clip';
+    if (d.state === 'running') return d.speed ? `${Math.round(d.percent)}%, ${d.speed.replace('iB', 'B')}${d.eta && !/unknown|na/i.test(d.eta) ? `, ${d.eta} left` : ''}` : 'Getting ready';
+    if (d.state === 'failed') return d.error || 'The download stopped.';
+    return [d.name, part, d.state === 'queued' ? 'waiting' : d.state === 'cancelled' ? 'cancelled' : d.size && size(d.size)].filter(Boolean).join(', ');
+  };
+  return (
+    <div className="page narrow"><header className="row"><div className="grow"><h1>Downloads</h1><p className="dim">For whole past streams, parts of them, and clips other people made. Paste a Twitch link and press Download.</p></div><button onClick={() => act('openFolder')}><FolderOpen size={16} />Open folder</button></header>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); add(url); }}><input className="grow" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a past stream or clip link" aria-label="Link" /><button className="primary" disabled={!url.trim() || busy}>{busy ? 'Looking it up' : 'Download'}</button></form>
+      {!list.length && <Empty title="Nothing downloading">Copy the link of any past stream or clip on Twitch and paste it above. Everything goes in your Better Twitch folder, sorted by streamer. Clips also show up in your Library.</Empty>}
+      {finished.length > 0 && <div className="row end"><button className="ghost dim" onClick={() => finished.forEach((d) => act('removeDownload', d.id))}>Clear finished</button></div>}
+      <div className="jobs">{list.map((d) => (
+        <article key={d.id} data-state={d.state}><div className="grow"><strong title={d.title}>{d.title}</strong><p className="num">{says(d)}</p>{d.state === 'running' && <progress max="100" value={d.percent} aria-label={d.title} />}{d.state === 'done' && <Place file={d.file} />}</div>
+          {d.state === 'done' && d.clipId && <button onClick={() => go({ view: 'library', clip: d.clipId })}>Open clip</button>}
+          {['failed', 'cancelled'].includes(d.state) && <button onClick={() => act('retryDownload', d.id)}><RotateCcw size={15} />Try again</button>}
+          {['running', 'queued'].includes(d.state) ? <button onClick={() => act('cancelDownload', d.id)}>Cancel</button> : <button className="icon ghost" title="Remove from list" aria-label={`Remove ${d.title} from list`} onClick={() => act('removeDownload', d.id)}><X size={16} /></button>}</article>))}</div>
+      {ask && <DownloadDialog item={ask} onClose={() => setAsk(null)} />}
+    </div>
+  );
+}

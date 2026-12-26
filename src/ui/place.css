@@ -1,0 +1,2 @@
+button.place { max-width: 100%; min-height: 26px; height: auto; padding: 3px 8px 3px 0; background: none; color: var(--dim); font-size: 13px; white-space: normal; text-align: left; } button.place:hover { background: none; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.place svg { flex: none; } .place span { min-width: 0; overflow-wrap: anywhere; } .place bdi + bdi::before { content: '/'; margin: 0 5px; opacity: .6; }

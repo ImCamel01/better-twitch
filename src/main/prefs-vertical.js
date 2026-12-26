@@ -1,0 +1,37 @@
+// See prefs.js for how a setting is written. short-model.js (prefsOf) turns these into the look a new vertical clip starts with.
+const { LAYOUTS } = require('./short-model');
+
+const section = 'Vertical clips';
+module.exports = [
+  { id: 'verticalStart', section, name: 'Start each vertical clip with', type: 'choice', default: 'last', options: [['last', 'What that streamer had last time'], ['mine', 'The choices below']], help: "You can change anything while you edit. The choices below are also used until you've made one.", words: 'template preset look default' },
+  { id: 'verticalLayout', section, name: 'Layout', type: 'choice', default: 'split', options: Object.entries(LAYOUTS), help: 'How the video fills a phone screen.', words: 'facecam blur crop 9:16' },
+  { id: 'facecamTop', section, name: 'Facecam goes on top', type: 'switch', default: true, help: 'Turn it off to put the gameplay on top.', advanced: true },
+  { id: 'verticalTag', section, name: "Show the streamer's name on the video", type: 'switch', default: false, help: 'Adds twitch.tv and their name near the bottom.', words: 'credit watermark' },
+
+  { id: 'verticalCaptions', section, name: 'Captions', type: 'switch', default: true, help: 'The words people say, on screen as they say them. The language is picked up by itself.', words: 'subtitles language' },
+  { id: 'captionStyle', section, name: 'Caption style', type: 'choice', default: 'pop', options: [['pop', 'Pop'], ['box', 'Box'], ['punch', 'Punch'], ['comic', 'Comic'], ['loud', 'Loud'], ['clean', 'Clean']], words: 'font subtitles' },
+  { id: 'captionColor', section, name: 'Color of the word being said', type: 'choice', default: '#ffe14a', options: [['#ffe14a', 'Yellow'], ['#3dff7f', 'Green'], ['#4ad8ff', 'Blue'], ['#ff5a5a', 'Red'], ['#ff7bd5', 'Pink'], ['#ffffff', 'White']], words: 'captions highlight' },
+  { id: 'captionWords', section, name: 'Words on screen at once', type: 'number', default: 3, min: 1, max: 8, unit: 'words', words: 'captions' },
+  { id: 'captionSize', section, name: 'Caption size', type: 'number', default: 100, min: 60, max: 160, step: 5, unit: '%', advanced: true },
+  { id: 'captionHeight', section, name: 'Where captions sit', type: 'number', default: 66, min: 5, max: 95, unit: '% down the screen', help: 'TikTok covers the bottom fifth with its own text.', advanced: true, words: 'position' },
+  { id: 'autoCaptions', section, name: 'Start making captions when the editor opens', type: 'switch', default: true, help: 'Off means they wait until you press Make captions.', advanced: true },
+
+  { id: 'hookOn', section, name: 'Hook', type: 'switch', default: true, help: 'The line at the start that makes people stop scrolling.', words: 'title' },
+  { id: 'hookStyle', section, name: 'Hook style', type: 'choice', default: 'white', options: [['white', 'White box'], ['dark', 'Dark box'], ['color', 'Color box'], ['outline', 'Outline']], words: 'title' },
+  { id: 'hookSecs', section, name: 'Hook stays for', type: 'choice', default: 4, options: [[2, '2 seconds'], [3, '3 seconds'], [4, '4 seconds'], [5, '5 seconds'], [8, '8 seconds'], [0, 'The whole video']], other: { min: 1, max: 60, unit: 'seconds' }, words: 'title' },
+  { id: 'hookSize', section, name: 'Hook size', type: 'number', default: 100, min: 60, max: 160, step: 5, unit: '%', advanced: true },
+  { id: 'hookHeight', section, name: 'Where the hook sits', type: 'number', default: 20, min: 5, max: 95, unit: '% down the screen', advanced: true, words: 'position title' },
+
+  { id: 'cutSilence', section, name: 'Cut out silence on every new vertical clip', type: 'switch', default: false, help: 'Undo in the editor brings it back.', words: 'gaps dead air jump cut' },
+  { id: 'silenceGap', section, name: 'Counts as silence after', type: 'number', default: 0.6, min: 0.2, max: 3, step: 0.1, unit: 'seconds', help: 'How long nobody talks before it gets cut.', advanced: true, words: 'gaps dead air' },
+  { id: 'swearing', section, name: 'Swearing', type: 'choice', default: 'off', options: [['off', 'Leave it'], ['mute', 'Mute it'], ['bleep', 'Bleep it']], words: 'censor curse' },
+  { id: 'swearStars', section, name: 'Star out swearing in captions', type: 'switch', default: false, words: 'censor curse' },
+  { id: 'bleepWords', section, name: 'Also treat as swearing', type: 'text', default: '', max: 4000, help: 'Your own words, separated by commas.', advanced: true, words: 'censor bleep' },
+  { id: 'allowWords', section, name: 'Never treat as swearing', type: 'text', default: '', max: 4000, help: 'Words to let through, separated by commas.', advanced: true, words: 'censor bleep' },
+  { id: 'levelVolume', section, name: 'Even out the volume', type: 'switch', default: true, help: 'Brings every clip to the loudness TikTok, Shorts and Reels play at.', words: 'loudness normalize audio' },
+
+  { id: 'verticalGoal', section, name: 'Length you aim for', type: 'choice', default: 0, options: [[0, 'Any length'], [15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [90, '1 and a half minutes']], other: { min: 5, max: 600, unit: 'seconds' }, help: 'The editor tells you how much is left to cut.' },
+  { id: 'verticalSize', section, name: 'Video size', type: 'choice', default: 1080, options: [[1080, '1080 x 1920'], [720, '720 x 1280, smaller file']], words: 'resolution export' },
+  { id: 'verticalFps', section, name: 'Frames per second', type: 'choice', default: 0, options: [[0, 'Same as the clip'], [60, '60'], [30, '30']], advanced: true, words: 'fps smoothness export' },
+  { id: 'verticalSafe', section, name: 'Show what TikTok covers while editing', type: 'switch', default: false, help: 'Shades the parts of the screen its buttons and text sit on. Never in the finished video.', advanced: true, words: 'safe zone' },
+];

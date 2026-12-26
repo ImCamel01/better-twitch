@@ -1,0 +1,32 @@
+/* The two modes look different at a glance: logged in takes your Twitch name color, incognito goes dark and gray. */
+:root { --me: #a9c3d6; }
+:root[data-mode=incognito] .rail { background: #0d1216; box-shadow: inset -1px 0 #232d35; }
+
+.mode { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; margin-bottom: 10px; border-radius: 8px; background: var(--ground); }
+.mode button { justify-content: center; min-height: 34px; padding: 0 4px; gap: 6px; font-size: 13px; font-weight: 600; background: none; color: var(--dim); } .mode button:hover { background: var(--panel); }
+.mode button[aria-pressed=true] { background: #dfe5e9; color: #12181d; } [data-mode=account] .mode button[aria-pressed=true] { background: var(--me); }
+.mode button:disabled { opacity: .7; }
+
+.choose { position: fixed; inset: 0; z-index: 50; display: grid; padding: 40px 28px; overflow-y: auto; background: var(--ground); -webkit-app-region: drag; } .choose > div { margin: auto; display: grid; gap: 10px; width: min(860px, 100%); -webkit-app-region: no-drag; } .choose h1 { font-size: 36px; } .choose .modes { margin-top: 18px; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; }
+.modes > section { display: grid; grid-template-rows: auto auto auto 1fr auto auto; gap: 10px; padding: 22px; border-radius: 10px; justify-items: start; background: var(--raise); } .modes > .incognito { background: #0d1216; box-shadow: inset 0 0 0 1px var(--line); }
+.modes h2 { font-size: 22px; } .modes ul { padding: 0; list-style: none; display: grid; gap: 7px; align-content: start; margin: 4px 0 8px; } .modes li { display: flex; gap: 8px; } .modes li svg { flex: none; margin-top: 2px; color: var(--good); } .modes section > button { min-height: 42px; padding: 0 18px; font-size: 15px; } .modes .fine { font-size: 13px; }
+.sheet.modes-sheet { width: min(820px, calc(100vw - 40px)); } .modes-sheet .modes { margin-top: 16px; }
+
+.me { display: flex; align-items: center; gap: 16px; } .me h1 { font-size: 32px; } .me p { color: var(--dim); } .me .avatar { box-shadow: 0 0 0 3px var(--ground), 0 0 0 6px var(--me); } .me.hidden > svg { color: var(--dim); flex: none; } .me button { flex: none; }
+[data-mode=account] .me h1 { color: var(--me); }
+.has-turbo { margin-left: 10px; padding: 1px 8px; border-radius: 4px; background: var(--good); color: #0d211a; font-size: 13px; font-weight: 650; }
+.turbo { display: flex; align-items: center; gap: 24px; padding: 16px 18px; border-radius: 10px; background: var(--panel); } .turbo h3 { font-size: 16px; color: var(--text); } .turbo p { max-width: 72ch; color: var(--dim); }
+.customize { padding: 18px; border-radius: 10px; background: var(--panel); } .customize .field { max-width: 460px; }
+.fit { justify-self: start; } .two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sub-tag { padding: 0 6px; border-radius: 3px; background: var(--raise); font-size: 12px; font-weight: 600; }
+
+.recent { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 0 -8px; } .recent button { display: grid; justify-items: center; gap: 3px; padding: 10px 6px; background: none; } .recent button:hover { background: var(--panel); } .recent strong { max-width: 100%; margin-top: 5px; overflow: hidden; text-overflow: ellipsis; font-weight: 550; } .recent span:last-child { font-size: 13px; } .recent .live .avatar { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--live); } .recent button:not(.live) .avatar { filter: grayscale(.8); }
+.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 16px 14px; } .games button { all: unset; cursor: pointer; display: grid; gap: 2px; min-width: 0; } .games button:hover strong { text-decoration: underline; } .games button:focus-visible { outline: 2px solid var(--trim); outline-offset: 3px; } .games strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .box { aspect-ratio: 3/4; border-radius: 4px; background: #2f3e4b center/cover; margin-bottom: 5px; }
+
+.join { display: grid; justify-items: center; align-content: center; gap: 10px; flex: 1; padding: 24px; text-align: center; } .join h3 { font-size: 16px; color: var(--text); }
+.account-set { display: grid; gap: 16px; width: 100%; }
+@media (max-width: 1180px) { .mode button { font-size: 12px; } .mode button > :is(svg, .avatar) { display: none; } .turbo { flex-wrap: wrap; } }
+@media (max-width: 760px) { .modes { grid-template-columns: 1fr; } }
+.modes li.not svg { color: var(--dim); } .parts-on { gap: 10px 22px; }
+.now { display: flex; align-items: center; gap: 7px; min-height: 42px; } .now svg { color: var(--good); }

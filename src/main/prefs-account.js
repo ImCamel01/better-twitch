@@ -1,0 +1,12 @@
+// See prefs.js for how a setting is written.
+module.exports = [
+  { id: 'startMode', section: 'Twitch account', name: 'When the app opens', type: 'choice', default: 'last', options: [['last', 'Use the mode I left it in'], ['ask', 'Ask me every time'], ['incognito', 'Always start incognito'], ['account', 'Always start logged in']], words: 'private mode launch' },
+  { id: 'homeFirst', section: 'Twitch account', name: 'Show first on your logged-in home', type: 'choice', default: 'live', options: [['live', 'Your streamers who are live'], ['recent', 'Channels you watched lately'], ['games', 'Categories you follow'], ['videos', 'New past streams'], ['popular', 'Biggest on Twitch']], words: 'customize order browse' },
+  { id: 'homeHidden', section: 'Twitch account', name: 'What your logged-in home shows', help: 'Switch off the parts you never use.', type: 'rows', default: [], options: [['live', 'Your streamers who are live'], ['recent', 'Channels you watched lately'], ['games', 'Categories you follow'], ['videos', 'New past streams'], ['offline', 'Streamers who are not live'], ['popular', 'Biggest on Twitch']], words: 'customize sections browse' },
+  { id: 'liveSort', section: 'Twitch account', name: 'Sort live streamers by', type: 'choice', default: 'viewers', options: [['viewers', 'Most viewers'], ['subs', 'My subs first'], ['new', 'Just went live'], ['name', 'Name']], words: 'order' },
+  { id: 'railAccount', section: 'Twitch account', name: 'Twitch follows in the sidebar', help: 'Streamers you follow inside the app always show.', type: 'choice', default: 'live', options: [['live', 'Only the live ones'], ['all', 'Everyone'], ['none', "Don't show them"]], words: 'list' },
+  { id: 'accountColor', section: 'Twitch account', name: 'Color the app with my Twitch name color', help: 'The color your name has in chat.', type: 'switch', default: true, words: 'theme accent' },
+  { id: 'keepRecent', section: 'Twitch account', name: 'Remember channels I watch while logged in', help: 'Kept on this computer only. Incognito never adds to it.', type: 'switch', default: true, words: 'history recent privacy' },
+  { id: 'turboTip', section: 'Twitch account', name: 'Show tips about Turbo', type: 'switch', default: true, words: 'ads' },
+  { id: 'accountNotify', section: 'Notifications', name: 'Also for everyone I follow on Twitch', help: 'Off means only streamers you follow inside the app.', type: 'switch', default: false, when: (s) => s.notify, words: 'alert live' },
+];

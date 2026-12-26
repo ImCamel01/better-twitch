@@ -1,0 +1,176 @@
+// Vertical videos: remembers each clip's edit, gets its captions, and renders the finished file.
+// The text layer arrives as pictures drawn by the window (src/ui/short-draw.js), the same code the preview uses.
+const fs = require('fs');
+const fsp = fs.promises;
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { tools, run } = require('./tools');
+const { fileFor, factsOf, release } = require('./saves');
+const { probe } = require('./cutter');
+const { Speech } = require('./speech');
+const M = require('./short-model');
+
+const f3 = (x) => Number(x).toFixed(3);
+const rect = (r) => `${r.w}:${r.h}:${r.x}:${r.y}`;
+
+// One ffmpeg graph for the whole short. Input i is part i; the text layer comes last.
+function graph(edit, tm, { width, height, sound, words, size = 1080 }) {
+  const out = [], n = tm.parts.length;
+  for (const p of tm.parts) {
+    const { blur, items } = M.boxes(edit, p, width, height), v = `v${p.i}`, need = items.length + (blur ? 1 : 0);
+    const taps = Array.from({ length: need }, (_, k) => `[${v}s${k}]`);
+    out.push(`[${p.i}:v]setpts=(PTS-STARTPTS)/${p.speed},fps=${tm.fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${p.frames},setpts=PTS-STARTPTS${need > 1 ? `,split=${need}` : ''}${taps.join('')}`);
+    const scaled = (it, k) => `${taps[k]}crop=${rect(it.src)},scale=${it.dst.w}:${it.dst.h}:flags=bicubic,setsar=1`;
+    if (blur) {
+      const s = M.boxes({ ...edit, layout: 'fill', game: { x: 0.5, y: 0.5, zoom: 1 } }, { zoom: 1 }, width, height).items[0].src;
+      out.push(`${taps[items.length]}crop=${rect(s)},scale=270:480,gblur=sigma=10,lutyuv=y=(val-16)*0.62+16:u=(val-128)*0.62+128:v=(val-128)*0.62+128,scale=${M.W}:${M.H},setsar=1[${v}b]`);
+    }
+    const [one, two] = items;
+    if (blur) out.push(`${scaled(one, 0)}[${v}0]`, `[${v}b][${v}0]overlay=${one.dst.x}:${one.dst.y},format=yuv420p[${v}]`);
+    else if (!two) out.push(`${scaled(one, 0)},format=yuv420p[${v}]`);
+    else if (one.dst.h + two.dst.h === M.H) {
+      out.push(`${scaled(one, 0)}[${v}0]`, `${scaled(two, 1)}[${v}1]`, `${one.dst.y < two.dst.y ? `[${v}0][${v}1]` : `[${v}1][${v}0]`}vstack,format=yuv420p[${v}]`);
+    } else out.push(`${scaled(one, 0)}[${v}0]`, `${scaled(two, 1)}[${v}1]`, `[${v}0][${v}1]overlay=${two.dst.x}:${two.dst.y},format=yuv420p[${v}]`);
+    if (sound) {
+      const quiet = edit.audio.bleep === 'off' ? [] : words.filter((x) => M.bleeped(x) && x.t < p.b && x.t + x.d > p.a).map((x) => `between(t,${f3(x.t - p.a)},${f3(x.t + x.d - p.a)})`);
+      const speed = []; for (let s = p.speed; s !== 1;) { const x = Math.min(2, Math.max(0.5, s)); speed.push(`atempo=${x}`); s /= x; }
+      out.push(`[${p.i}:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo${quiet.length ? `,volume=0:enable='${quiet.join('+')}'` : ''}${speed.length ? `,${speed.join()}` : ''},apad,atrim=end=${f3(p.len)},asetpts=PTS-STARTPTS[a${p.i}]`);
+    }
+  }
+  const each = tm.parts.map((p) => `[v${p.i}]${sound ? `[a${p.i}]` : ''}`).join('');
+  out.push(n > 1 ? `${each}concat=n=${n}:v=1:a=${sound ? 1 : 0}[base]${sound ? '[snd]' : ''}` : `[v0]null[base]${sound ? ';[a0]anull[snd]' : ''}`);
+  out.push(`[${n}:v]fps=${tm.fps},scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[txt]`, `[base][txt]overlay=0:0:eof_action=repeat,trim=end_frame=${tm.frames}${size === 1080 ? '' : `,scale=${size}:-2:flags=bicubic`},format=yuv420p[v]`);
+  if (sound) {
+    const beeps = edit.audio.bleep !== 'bleep' ? [] : tm.parts.flatMap((p) => words.filter((x) => M.bleeped(x) && x.t < p.b && x.t + x.d > p.a).map((x) => `between(t,${f3(Math.max(p.at, M.toOut(tm, p, x.t)))},${f3(Math.min(p.at + p.len, M.toOut(tm, p, x.t + x.d)))})`));
+    const level = edit.audio.level ? 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000' : 'anull';
+    if (beeps.length) out.push(`[snd]${level}[loud]`, `sine=f=1000:r=48000:d=${f3(tm.total)},volume='0.35*(${beeps.join('+')})':eval=frame,aformat=channel_layouts=stereo[beep]`, '[loud][beep]amix=inputs=2:duration=first:normalize=0[a]');
+    else out.push(`[snd]${level}[a]`);
+  }
+  return out.join(';\n');
+}
+
+// Quality is the app-wide encodeQuality setting.
+const HW = { small: '50', high: '70', max: '84' };
+const SW = { small: '25', high: '18', max: '14' };
+
+// texts: [{ file, frames }], pictures in order. Shows each for that many frames.
+async function render({ file, edit, words, texts, out, dir, width, height, fps, sound, size, quality = 'high', onPercent = () => {}, signal }) {
+  const tm = M.timing(edit, fps), list = path.join(dir, 'text.txt'), script = path.join(dir, 'graph.txt');
+  // Pictures get a 1/1000 s clock, else ffmpeg rounds their times to 25 frames a second.
+  await fsp.writeFile(list, `ffconcat version 1.0\n${[...texts, texts.at(-1)].map((t) => `file '${path.basename(t.file)}'\noption framerate 1000\nduration ${(t.frames / fps).toFixed(6)}\n`).join('')}`);
+  await fsp.writeFile(script, graph(edit, tm, { width, height, sound, words, size }));
+  // ffmpeg 7 changed how a filter graph is read from a file, and 8 dropped the old way.
+  const { stdout } = await run(tools.ffmpeg, ['-version']), fromFile = Number(/version n?(\d+)/.exec(stdout)?.[1]) >= 7 ? '-/filter_complex' : '-filter_complex_script';
+  const inputs = tm.parts.flatMap((p) => ['-ss', f3(p.a), '-t', f3(p.len * p.speed + 0.1), '-i', file]);
+  const args = (codec) => ['-hide_banner', '-nostdin', '-y', '-progress', 'pipe:1', '-nostats', ...inputs, '-f', 'concat', '-safe', '0', '-i', list, fromFile, script,
+    '-map', '[v]', ...(sound ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : []), ...codec, '-r', String(fps), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+    '-t', f3(tm.total), '-movflags', '+faststart', out];
+  const onLine = (l) => { const m = /^out_time_us=(\d+)/.exec(l); if (m) onPercent(Math.min(99, (m[1] / 1e6 / tm.total) * 100)); };
+  if (process.platform === 'darwin') {
+    try { return await run(tools.ffmpeg, args(['-c:v', 'h264_videotoolbox', '-q:v', HW[quality] || HW.high, '-allow_sw', '1']), { onLine, signal }); } catch (e) { if (signal?.aborted) throw e; }
+  }
+  return run(tools.ffmpeg, args(['-c:v', 'libx264', '-preset', 'veryfast', '-crf', SW[quality] || SW.high]), { onLine, signal });
+}
+
+const fpsOf = (clip, want) => want || Math.min(60, Math.max(24, Math.round(clip.fps) || 60));
+
+function shortsApi(core) {
+  const db = core.library.db, jobs = new Map();
+  db.exec('CREATE TABLE IF NOT EXISTS shorts (clip_id TEXT PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, edit TEXT, words TEXT)');
+  // Finished videos have their own record and folder, so they outlive the clip they came from.
+  db.exec('CREATE TABLE IF NOT EXISTS verticals (id TEXT PRIMARY KEY, file TEXT NOT NULL, clip_id TEXT, title TEXT, login TEXT, channel TEXT, layout TEXT, at INTEGER, duration REAL, width INTEGER, height INTEGER, fps INTEGER, size INTEGER)');
+  const idOf = (file) => `v${crypto.createHash('sha1').update(path.resolve(file)).digest('hex').slice(0, 20)}`;
+  const addVertical = async (file, c, { layout, at }) => {
+    const id = idOf(file), p = await probe(file);
+    await run(tools.ffmpeg, ['-hide_banner', '-nostdin', '-y', '-ss', String(Math.min(1, p.duration / 3)), '-i', file, '-frames:v', '1', '-vf', 'scale=360:-2', '-q:v', '4', path.join(core.thumbDir, `${id}.jpg`)]).catch(() => {});
+    db.prepare('INSERT OR REPLACE INTO verticals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, file, c.id, c.title, c.login || '', c.channel || '', layout, at, p.duration, p.width, p.height, p.fps, p.size);
+    return id;
+  };
+  core.vertical = (id) => { const v = db.prepare('SELECT * FROM verticals WHERE id = ?').get(id); return v ? { ...v } : null; };
+  core.isVertical = (file) => !!core.vertical(idOf(String(file)));
+  // Verticals made before they had their own page are only listed on their clip.
+  const adopt = async () => {
+    for (const c of core.library.list()) for (const e of c.exports) if (!core.vertical(idOf(e.file)) && fs.existsSync(e.file)) await addVertical(e.file, c, { layout: e.layout, at: e.at || c.created_at }).catch((err) => console.error('vertical', err.message));
+  };
+  let adopted;
+
+  const speech = new Speech(core.dataDir, (s) => core.send('speech', s));
+  core.speech = speech;
+  const history = () => ({ last: null, streamers: {}, saved: [], ...core.settings.shorts }); // looks used and named
+  const prefs = () => { const p = M.prefsOf(core.settings); M.setSwears(p); return p; };
+  const keep = (p) => { core.settings.shorts = { ...history(), ...p }; core.save(); };
+  const row = (id) => db.prepare('SELECT * FROM shorts WHERE clip_id = ?').get(id);
+  const need = (id) => { const c = core.library.get(id); if (!c) throw new Error('That clip is no longer in the library.'); if (!fs.existsSync(c.file)) throw new Error("The clip's file is missing."); return c; };
+  const put = (id, k, v) => db.prepare(`INSERT INTO shorts (clip_id, ${k}) VALUES (?, ?) ON CONFLICT(clip_id) DO UPDATE SET ${k} = excluded.${k}`).run(id, v == null ? null : JSON.stringify(v));
+
+  const get = (id) => {
+    const c = need(id), r = row(id), p = prefs(), h = history(), saved = r?.edit && JSON.parse(r.edit), look = (p.start === 'last' && (h.streamers[c.login] || h.last)) || p.look;
+    const edit = M.tidy(saved || { ...look, title: c.hook || '', cam: core.settings.cams[c.login] }, c.duration);
+    if (!saved && !edit.tag.text) edit.tag.text = `twitch.tv/${c.login || ''}`;
+    const words = r?.words ? JSON.parse(r.words) : null;
+    if (!saved && p.autoCut && words?.length) edit.parts = M.tighten(edit.parts, words, p.gap);
+    const { chat, ...clip } = c;
+    return { clip, fps: fpsOf(c, p.fps), prefs: p, edit, fresh: !saved, words, ready: speech.ready };
+  };
+
+  return {
+    verticals: async () => {
+      await (adopted ??= adopt().catch((e) => { adopted = null; throw e; }));
+      return db.prepare('SELECT v.*, c.id AS source FROM verticals v LEFT JOIN clips c ON c.id = v.clip_id ORDER BY v.at DESC').all().map((v) => ({ ...v, folder: path.dirname(v.file), missing: !fs.existsSync(v.file) }));
+    },
+    // The file goes to the system trash; the clip it was made from stays.
+    verticalDelete: async (id) => {
+      const v = core.vertical(id);
+      if (!v) return;
+      if (fs.existsSync(v.file)) await core.trash(v.file);
+      const c = v.clip_id && core.library.get(v.clip_id);
+      if (c) core.library.update([c.id], { exports: c.exports.filter((e) => e.file !== v.file) });
+      db.prepare('DELETE FROM verticals WHERE id = ?').run(id);
+      await fsp.rm(path.join(core.thumbDir, `${id}.jpg`), { force: true });
+      core.send('library', {});
+    },
+    shortGet: get,
+    shortSave: (id, edit) => { put(id, 'edit', M.tidy(edit, need(id).duration)); },
+    shortWords: (id, words) => { need(id); put(id, 'words', words && words.map(({ t, d, w, bleep }) => ({ t: Number(t), d: Number(d), w: String(w), ...(bleep === undefined ? {} : { bleep: !!bleep }) }))); },
+    // Listens to the clip and saves its words. The first call downloads the speech model.
+    shortListen: async (id) => {
+      const c = need(id);
+      return core.withTmp(async (tmp) => {
+        const words = await speech.listen(c.file, { tmp, onPercent: (percent) => core.send('short-listen', { id, percent }) });
+        if (core.library.get(id)) put(id, 'words', words);
+        return words;
+      });
+    },
+    shortPrefs: history,
+    shortLook: (name, look) => { const saved = history().saved.filter((x) => x.name !== name); keep({ saved: look ? [...saved, { name: String(name).slice(0, 60), look: M.lookOf(look) }] : saved }); return history(); },
+    shortCam: (login, cam) => { cam = M.tidyCam(cam); if (!login || !cam) return; core.settings.cams = { ...core.settings.cams, [login]: cam }; core.save(); },
+
+    // A render: begin, send every text picture, then render.
+    shortBegin: async () => { const job = crypto.randomUUID(); jobs.set(job, { dir: await fsp.mkdtemp(path.join(os.tmpdir(), 'better-twitch-short-')), abort: new AbortController() }); return job; },
+    shortText: async (job, n, bytes) => { const j = jobs.get(job); if (!j) throw new Error('Stopped.'); if (!Number.isInteger(n)) throw new Error('Bad picture number.'); await fsp.writeFile(path.join(j.dir, `${n}.png`), bytes); },
+    shortCancel: async (job) => { const j = jobs.get(job); if (!j) return; j.abort.abort(); if (!j.busy) { jobs.delete(job); await fsp.rm(j.dir, { recursive: true, force: true }); } },
+    // texts: [[picture number, frames]]
+    shortRender: async ({ job, id, edit, words, texts }) => {
+      const j = jobs.get(job), c = need(id);
+      if (!j) throw new Error('Stopped.');
+      j.busy = true;
+      edit = M.tidy(edit, c.duration);
+      const file = await fileFor(core, 'vertical', { ...factsOf(c), title: c.title }), part = path.join(path.dirname(file), `.${job}.mp4`), p = prefs();
+      try {
+        const { stderr } = await run(tools.ffmpeg, ['-hide_banner', '-i', c.file], { okCodes: [0, 1] });
+        await render({ file: c.file, edit, words: words || [], texts: texts.map(([n, frames]) => ({ file: path.join(j.dir, `${n}.png`), frames })), out: part, dir: j.dir, width: c.width, height: c.height, fps: fpsOf(c, p.fps), size: p.size, quality: p.quality,
+          sound: /Stream #.*Audio:/.test(stderr), signal: j.abort.signal, onPercent: (percent) => core.send('short', { job, id, percent }) });
+        await fsp.rename(part, file);
+        const now = core.library.get(id), vertical = await addVertical(file, c, { layout: edit.layout, at: Date.now() });
+        if (now) core.library.update([id], { exports: [...now.exports.filter((e) => fs.existsSync(e.file)), { file, layout: edit.layout, at: Date.now() }] });
+        const look = M.lookOf(edit);
+        keep({ last: { ...look, tag: { ...look.tag, text: '' } }, streamers: c.login ? { ...history().streamers, [c.login]: look } : history().streamers });
+        core.send('library', {});
+        return { file, id: vertical };
+      } catch (e) { throw j.abort.signal.aborted ? new Error('Stopped.') : e; } finally { release(file); jobs.delete(job); await fsp.rm(part, { force: true }).catch(() => {}); await fsp.rm(j.dir, { recursive: true, force: true }).catch(() => {}); }
+    },
+  };
+}
+
+module.exports = { shortsApi, render, graph };

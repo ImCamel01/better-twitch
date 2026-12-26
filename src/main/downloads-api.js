@@ -1,0 +1,159 @@
+// Interface calls for downloads: past streams, whole or in part, and clips other people made on Twitch, which also go into the library.
+const fs = require('fs');
+const crypto = require('crypto');
+const { setTimeout: sleep } = require('timers/promises');
+const cutter = require('./cutter');
+const { Vod } = require('./vod');
+const { clean, day, parseLink } = require('./names');
+const { fileFor, release } = require('./saves');
+
+const ACTIVE = ['queued', 'running'];
+const stamp = (s) => `${Math.floor(s / 3600)}h${String(Math.floor(s / 60) % 60).padStart(2, '0')}m${String(Math.floor(s % 60)).padStart(2, '0')}s`;
+const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}`) + `:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+const downloadsApi = (core) => {
+  const push = (job) => core.send('download', { ...job });
+  const find = (id) => { const d = core.downloads.get(id); if (!d) throw new Error('That download is no longer in the list.'); return d; };
+
+  function next() {
+    const all = [...core.downloads.values()];
+    let free = core.settings.downloadsAtOnce - all.filter((d) => d.job.state === 'running').length;
+    for (const d of all) if (free > 0 && d.job.state === 'queued' && !d.abort.signal.aborted) { free--; work(d); }
+  }
+
+  core.on('settings', (s) => { if (s.downloadsAtOnce) next(); });
+  const quality = (job) => job.quality || (core.settings.downloadQuality === 'best' ? null : `<=${core.settings.downloadQuality}`);
+
+  async function work(d) {
+    const { job, abort } = d;
+    job.state = 'running';
+    push(job);
+    let last = 0;
+    const progress = (p) => { Object.assign(job, p); if (Date.now() - last > 400) { last = Date.now(); push(job); } };
+    try {
+      if (job.kind === 'clip') await saveClip(job, abort.signal, progress);
+      else if (job.start != null) await savePart(job, abort.signal, progress);
+      else await saveStream(job, abort.signal, progress);
+      job.size = (await fs.promises.stat(job.file)).size;
+      job.percent = 100; job.state = 'done';
+    } catch (e) {
+      job.state = abort.signal.aborted ? 'cancelled' : 'failed'; job.error = e.message;
+    }
+    push(job);
+    next();
+  }
+
+  async function about(job) {
+    const info = await core.ytdlp.info(job.url);
+    job.title = info.title || job.title;
+    job.name = info.uploader || info.channel || info.creator || 'Twitch';
+    push(job);
+    return { info, at: (info.timestamp || Date.now() / 1000) * 1000, game: info.categories?.[0] || info.chapters?.[0]?.title || '' };
+  }
+  const fetchFile = async (job, saveAs, facts, signal, onProgress) => {
+    signal.throwIfAborted();
+    const planned = await fileFor(core, saveAs, { channel: job.name, title: job.title, ...facts });
+    const { downloadPieces: pieces, downloadLimit: limit } = core.settings;
+    try { return await core.ytdlp.download(job.url, planned.slice(0, -4).replace(/%/g, '%%') + '.%(ext)s', { signal, onProgress, format: quality(job), pieces, limit }); } finally { release(planned); }
+  };
+
+  async function saveClip(job, signal, progress) {
+    const { info, at, game } = await about(job);
+    job.file = await fetchFile(job, 'twitchClip', { at, game }, signal, progress);
+    const chan = info.uploader_id || info.channel_id || '';
+    const clip = await core.finishClip(job.file, {
+      title: job.title, login: /^[a-z0-9_]+$/.test(chan) && !/^\d+$/.test(chan) ? chan : clean(job.name).toLowerCase(), channel: job.name,
+      stream_key: `twitch-${job.name}-${day(at)}`, stream_title: 'Twitch clips', stream_at: at, game, source: 'twitch', source_ref: job.url });
+    job.clipId = clip.id;
+  }
+
+  async function saveStream(job, signal, progress) {
+    const { at, game } = await about(job);
+    job.file = await fetchFile(job, 'stream', { at, game, stream: job.title }, signal, progress);
+  }
+
+  // Fetches only the pieces of the stream inside the range, several at a time, then joins them without re-encoding.
+  async function savePart(job, signal, progress) {
+    const v = new Vod({ id: parseLink(job.url).id, ytdlp: core.ytdlp, quality: quality(job) });
+    await v.open();
+    signal.throwIfAborted();
+    Object.assign(job, { title: v.meta.title || job.title, name: v.meta.name || 'Twitch' });
+    const end = Math.min(job.end, v.duration);
+    if (end - job.start < 0.5) throw new Error('That range is outside the stream.');
+    const total = v.pl.segments.filter((s) => s.t + s.dur > job.start && s.t < end).length || 1;
+    const began = Date.now(), fetchPiece = v.fetch.bind(v);
+    const limit = () => core.settings.downloadLimit * 1048576;
+    let got = 0, bytes = 0;
+    v.fetch = async (url) => {
+      signal.throwIfAborted();
+      const b = await fetchPiece(url);
+      signal.throwIfAborted();
+      got++; bytes += b.length;
+      const early = limit() && (bytes / limit()) * 1000 - (Date.now() - began);
+      if (early > 0) await sleep(early, null, { signal });
+      const secs = Math.max(0.5, (Date.now() - began) / 1000);
+      progress({ percent: Math.min(99, Math.round((got / total) * 100)), speed: `${(bytes / 1048576 / secs).toFixed(1)}MiB/s`, eta: clock(Math.max(0, total - got) * (secs / got)) });
+      return b;
+    };
+    await core.withTmp(async (dir) => {
+      const runs = await v.runs(job.start, end, dir, limit() ? Math.min(2, core.settings.downloadPieces) : core.settings.downloadPieces);
+      const file = await fileFor(core, 'part', { channel: job.name, at: v.meta.startedAt, stream: job.title, title: job.title, game: v.meta.chapters.find((c) => job.start >= c.start && job.start < c.end)?.title,
+        suffix: `${stamp(job.start)} to ${stamp(end)}` });
+      try { await cutter.cut({ runs, start: job.start * 1000, end: end * 1000, exact: false, out: file, dir }); } finally { release(file); }
+      if (signal.aborted) { await fs.promises.rm(file, { force: true }); signal.throwIfAborted(); }
+      job.file = file;
+    });
+  }
+
+  return {
+    // start and end are seconds into a past stream. Leave them out for the whole thing. quality is a format id from linkInfo.
+    download: ({ url, title, name, quality, start, end }) => {
+      const link = parseLink(url || '');
+      if (!link || link.kind === 'channel') throw new Error('Paste a Twitch video or clip link.');
+      const part = link.kind === 'vod' && start != null && end != null;
+      if (part && !(start >= 0 && end - start >= 0.5)) throw new Error('The start has to come before the end.');
+      if (quality != null && !/^[\w.+-]+$/.test(quality)) throw new Error('That quality is not available.');
+      const job = { id: crypto.randomUUID(), url: link.kind === 'clip' ? link.url : `https://www.twitch.tv/videos/${link.id}`, kind: link.kind, title: title || url, name: name || '',
+        quality: quality || null, start: part ? start : null, end: part ? end : null, percent: 0, state: 'queued', at: Date.now() };
+      const same = [...core.downloads.values()].find((d) => ACTIVE.includes(d.job.state) && ['url', 'start', 'end', 'quality'].every((k) => d.job[k] === job[k]));
+      if (same) return same.job.id;
+      core.downloads.set(job.id, { job, abort: new AbortController() });
+      push(job);
+      next();
+      return job.id;
+    },
+    downloads: () => [...core.downloads.values()].map((d) => ({ ...d.job })),
+    cancelDownload: (id) => {
+      const d = core.downloads.get(id);
+      if (!d) return;
+      d.abort.abort();
+      if (d.job.state === 'queued') { d.job.state = 'cancelled'; push(d.job); }
+    },
+    retryDownload: (id) => {
+      const d = find(id);
+      if (ACTIVE.includes(d.job.state)) return;
+      d.abort = new AbortController();
+      Object.assign(d.job, { state: 'queued', percent: 0, speed: null, eta: null, error: null, file: null });
+      push(d.job);
+      next();
+    },
+    // Takes it off the list. The file stays. Screens see one last event with state "removed".
+    removeDownload: (id) => {
+      const d = find(id);
+      if (ACTIVE.includes(d.job.state)) throw new Error('Cancel it first.');
+      core.downloads.delete(id);
+      push({ ...d.job, state: 'removed' });
+    },
+    // What a video or clip link points at, with the qualities it comes in. src plays a clip directly.
+    linkInfo: async (url) => {
+      const link = parseLink(url || '');
+      if (!link || link.kind === 'channel') throw new Error('Paste a Twitch video or clip link.');
+      const { info, formats } = await core.ytdlp.resolve(link.kind === 'clip' ? link.url : `https://www.twitch.tv/videos/${link.id}`);
+      return { kind: link.kind, id: link.id || null, at: link.at || 0, url: link.url || `https://www.twitch.tv/videos/${link.id}`, title: info.title || '', name: info.uploader || info.channel || '',
+        duration: info.duration || 0, chapters: (info.chapters || []).filter((c) => c.end_time > c.start_time).map((c) => ({ start: c.start_time, end: c.end_time, title: c.title })),
+        qualities: formats.map(({ id, height, fps, codec }) => ({ id, height, fps, codec })), src: link.kind === 'clip' ? (formats.find((f) => f.codec === 'h264') || formats[0]).url : null };
+    },
+  };
+};
+
+module.exports = { downloadsApi };

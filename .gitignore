@@ -1,0 +1,6 @@
+node_modules/
+dist/
+bin/
+release/
+.DS_Store
+*.log
