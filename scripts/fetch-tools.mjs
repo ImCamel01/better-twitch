@@ -34,7 +34,7 @@ if (os !== 'linux' && !existsSync(ff)) {
   const bin = arm ? await get(`${from}/ffmpeg-osx-arm64`) : gunzipSync(await get(`${from}/ffmpeg-${process.platform}-${process.arch}.gz`));
   writeFileSync(ff, bin); chmodSync(ff, 0o755);
   // ffmpeg is GPL: its license and where its source is travel with it.
-  writeFileSync(path.join(dir, 'ffmpeg.LICENSE.txt'), await get(arm ? 'https://www.gnu.org/licenses/gpl-3.0.txt' : `${from}/${process.platform}-${process.arch}.LICENSE`));
+  writeFileSync(path.join(dir, 'ffmpeg.LICENSE.txt'), await get(arm ? 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/win32-x64.LICENSE' : `${from}/${process.platform}-${process.arch}.LICENSE`));
   writeFileSync(path.join(dir, 'ffmpeg.README.txt'), arm ? `GPL build of FFmpeg from ${from}\nSource and build scripts: https://github.com/joeyparrish/static-ffmpeg-binaries and https://github.com/FFmpeg/FFmpeg\n` : await get(`${from}/${process.platform}-${process.arch}.README`));
   console.log('ffmpeg ready');
 }
