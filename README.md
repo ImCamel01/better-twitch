@@ -2,6 +2,8 @@
 
 Watch Twitch live, clip any moment (even while watching), and keep every clip organized. For Mac and Windows. Free and open source.
 
+![Trimming a clip while the stream is still live](docs/clip.png)
+
 ## Download
 
 | Your computer | Click to download |
@@ -36,6 +38,18 @@ The app looks for new versions by itself. **Windows:** click **Restart to update
 - A vertical clip editor with captions (the first use downloads a speech model of about 500 MB).
 
 Windows is new and less tested than Mac. If something breaks, [open an issue](https://github.com/ImCamel01/better-twitch/issues).
+
+## More screenshots
+
+**Every clip in one library**
+
+![The clip library](docs/library.png)
+
+**Vertical clips for your phone**
+
+![The vertical clip editor](docs/vertical.png)
+
+*Screenshots use made-up streamers and video.*
 
 ## Good to know
 
