@@ -2,8 +2,6 @@
 
 Watch Twitch and Kick live, clip any moment, edit it, and keep every clip organized. For Mac and Windows. Free and open source.
 
-*Harvest is the new name of Better Twitch.*
-
 ![Trimming a clip while the stream is still live](docs/clip.png)
 
 ## Download
