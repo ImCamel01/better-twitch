@@ -6,14 +6,10 @@
  * foot of the nav, links to Harvest's code and website.
  */
 import React from 'react';
-import { Bot, Boxes, ChevronLeft, CircleUserRound, Loader2, Settings2, SquareTerminal } from 'lucide-react';
+import { Bot, Boxes, ChevronLeft, CircleUserRound, Settings2, SquareTerminal } from 'lucide-react';
 import { LANGUAGES, phrasesUnder, useLanguage, useLanguageChoice, useT, type LanguageChoice } from '@/i18n';
-import { studioHost, type HostDeveloper, type HostUpdateState } from '@/lib/host';
-import { showWhatsNew } from '@/lib/whats-new';
+import { studioHost, type HostDeveloper } from '@/lib/host';
 
-import { hasNotes } from '../WhatsNew';
-import { useWebUpdate } from '../UpdateButton';
-import { api, type StudioVersion } from '@/api';
 import { AgentsSection } from './AgentsSection';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { ModelsSection } from './ModelsSection';
@@ -21,10 +17,9 @@ import { McpMark } from '../McpMark';
 import { OutsideSection } from './OutsideSection';
 import type { StorePage } from './LocalModels';
 import { SettingsSelect } from './SettingsSelect';
-import { SettingsButton, SettingsGroup, SettingsItem, SettingsPage, SettingsSwitch } from './ui';
+import { SettingsGroup, SettingsItem, SettingsPage, SettingsSwitch } from './ui';
 import { useThemeMode } from './theme';
 import { ThemePicker } from './ThemePicker';
-import { ProviderMark } from './ProviderMark';
 import { AccountGroup, useSignedIn } from './AccountGroup';
 import { StorageAreaPage, StorageGroup, StorageEntry, type StorageArea } from './StorageGroup';
 import { LargeDialog, LargeDialogGroup, LargeDialogPage, LargeDialogPlace, LargeDialogSearch } from '../LargeDialog';
@@ -186,7 +181,7 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
       </SettingsGroup>
       {studioHost?.tray ? <WindowGroup /> : null}
       {studioHost?.notifications ? <NotificationsGroup /> : null}
-      {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
+      {/* the version and its updates are in Harvest's own Settings, around the editor */}
     </SettingsPage>
   );
 }
@@ -239,149 +234,6 @@ function NotificationsGroup() {
       />
       {exports && <SettingsItem title={t('settings.notifications.exports')} description={t('settings.notifications.exportsHint')}
         control={exportOn === null ? null : <SettingsSwitch checked={exportOn} label={t('settings.notifications.exports')} onChange={(next) => { setExportOn(next); void exports.set(next); }} />} />}
-    </SettingsGroup>
-  );
-}
-
-/**
- * This Studio's version and whether npm has a newer openfilm. In the desktop app, Studio comes with the app and is
- * updated with it; anywhere else the person (or their agent) runs the latest, and the CLI restarts Studio on it.
- */
-function AboutGroup() {
-  const t = useT();
-  const [info, setInfo] = React.useState<StudioVersion | null>(null);
-  const [state, setState] = React.useState<'idle' | 'checking' | 'failed'>('idle');
-  React.useEffect(() => { void api.version().then(setInfo).catch(() => {}); }, []);
-  const inApp = Boolean(studioHost);
-  /* Update here as in the top bar: Studio runs the newest and starts again on it */
-  const web = useWebUpdate();
-  const check = () => {
-    setState('checking');
-    const before = info?.checkedAt ?? null;
-    void api.version(true)
-      .then((v) => { setInfo(v); setState(v.checkedAt != null && v.checkedAt !== before ? 'idle' : 'failed'); })
-      .catch(() => setState('failed'));
-  };
-  const status = inApp ? t('settings.about.inApp')
-    : info?.source ? t('settings.about.source')
-    : info && !info.checking ? t('settings.about.off')
-    : state === 'checking' ? t('settings.about.checking')
-    : state === 'failed' ? t('settings.about.failed')
-    : info?.newer ? t('settings.about.newer').replace('{version}', info.latest ?? '')
-    : info?.latest ? t('settings.about.upToDate')
-    : t('settings.about.never');
-  return (
-    <SettingsGroup title={t('settings.about.group')}>
-      <SettingsItem
-        mark={<ProviderMark id="openfilm" size={20} />}
-        title={info ? `Harvest ${info.version}` : 'Harvest'}
-        description={status}
-        control={(
-          <>
-            {hasNotes(info?.version) ? <WhatsNewLink /> : null}
-            {inApp || !info?.checking ? null : <SettingsButton disabled={state === 'checking'} onClick={check}>{t('settings.about.check')}</SettingsButton>}
-          </>
-        )}
-      />
-      {!inApp && !info?.source && info?.newer ? (
-        <SettingsItem
-          title={t('settings.about.howTitle')}
-          description={web.update?.status === 'updating' ? t('update.webUpdating')
-            : web.update?.status === 'waiting' ? t(web.update.reason === 'exporting' ? 'update.webExporting' : 'update.webMaking')
-            : web.update?.status === 'failed' ? t('update.webFailed').replace('{error}', web.update.error)
-            : t('settings.about.how')}
-          control={(
-            <>
-              <code className="select-all rounded-md bg-[var(--bg-field)] px-2 py-1 font-mono text-[12px] text-[var(--text)]">npx -y openfilm@latest update</code>
-              <SettingsButton variant="primary" disabled={!web.update || web.update.status === 'updating'} onClick={web.start}>
-                {web.update?.status === 'updating' ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null}
-                {t('update.webUpdate')}
-              </SettingsButton>
-            </>
-          )}
-        />
-      ) : null}
-    </SettingsGroup>
-  );
-}
-
-/** This release's notes again (components/WhatsNew). */
-function WhatsNewLink() {
-  const t = useT();
-  return <SettingsButton variant="quiet" onClick={() => showWhatsNew()}>{t('settings.about.whatsNew')}</SettingsButton>;
-}
-
-/** A check that answered this long ago is still news: opening About within it looks again only on a click. */
-const CHECKED_FRESH_MS = 10 * 60_000;
-
-/**
- * The app's version and its update (lib/host.ts `update`), as an app's About shows them: looked for on opening (unless
- * a check answered a few minutes ago), downloaded by itself with its progress, Restart when it is ready (it installs at
- * the next quit too). The menu's Check for Updates… stays.
- */
-function AppAboutGroup() {
-  const t = useT();
-  const language = useLanguage();
-  const update = studioHost?.update;
-  const [state, setState] = React.useState<HostUpdateState | null>(null);
-  const [refused, setRefused] = React.useState<string | null>(null);
-  React.useEffect(() => update?.onState?.(setState), [update]);
-  /* looked for once on opening, when the last answer is old or there is none */
-  const looked = React.useRef(false);
-  React.useEffect(() => {
-    if (!state || looked.current) return;
-    looked.current = true;
-    const stale = state.checkedAt == null || Date.now() - state.checkedAt > CHECKED_FRESH_MS;
-    if (stale && ['idle', 'current', 'error', 'ready'].includes(state.status)) void update?.check?.();
-  }, [state, update]);
-  const check = () => { setRefused(null); void update?.check?.(); };
-  const restart = () => {
-    setRefused(null);
-    void update?.restart().then((r) => { if (!r.ok && r.error) setRefused(r.error); });
-  };
-  const ago = (at: number) => {
-    const minutes = Math.round((Date.now() - at) / 60_000);
-    const rtf = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
-    return minutes < 60 ? rtf.format(-minutes, 'minute') : minutes < 48 * 60 ? rtf.format(-Math.round(minutes / 60), 'hour') : rtf.format(-Math.round(minutes / 1440), 'day');
-  };
-  const s = state;
-  const next = s?.availableVersion ?? '';
-  const waiting = refused ?? (s?.status === 'ready' ? s.error : null);
-  const why = waiting === 'agent-busy' ? t('update.agentBusy') : waiting === 'exporting' ? t('update.exporting')
-    : waiting === 'install-failed' ? t('update.installFailed').replace('{version}', next) : null;
-  const errorText = s?.error === 'offline' ? t('settings.about.appOffline') : s?.error === 'unavailable' ? t('settings.about.appUnavailable') : t('settings.about.appFailed');
-  const busy = (text: string) => <span className="inline-flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" aria-hidden />{text}</span>;
-  const description = !s ? null
-    : s.status === 'off' ? t('settings.about.appOff')
-    : s.status === 'idle' || s.status === 'checking' ? busy(t('settings.about.checking'))
-    : s.status === 'current' ? `${t('settings.about.upToDate')}${s.checkedAt ? ` ${t('settings.about.appChecked').replace('{time}', ago(s.checkedAt))}` : ''}`
-    : s.manual && s.status === 'available' ? t('update.available').replace('{version}', next)
-    : s.status === 'available' || s.status === 'downloading' ? busy(`${t('settings.about.appDownloading').replace('{version}', next)}${s.status === 'downloading' ? ` ${Math.round(s.progress)}%` : ''}`)
-    : s.status === 'staging' ? busy(t('settings.about.appStaging').replace('{version}', next))
-    : s.status === 'ready' ? (why ?? t('update.ready').replace('{version}', next))
-    : s.status === 'installing' ? busy(t('update.installing'))
-    : errorText;
-  const control = !s ? null
-    : s.status === 'current' ? <SettingsButton onClick={check}>{t('settings.about.check')}</SettingsButton>
-    : s.status === 'error' ? <SettingsButton onClick={check}>{t('settings.about.appRetry')}</SettingsButton>
-    : s.manual && s.status === 'available' ? <SettingsButton variant="primary" onClick={restart}>{t('update.download')}</SettingsButton>
-    : s.status === 'ready' ? <SettingsButton variant="primary" onClick={restart}>{t('update.restart')}</SettingsButton>
-    : null;
-  return (
-    <SettingsGroup title={t('settings.about.group')}>
-      <SettingsItem
-        mark={<ProviderMark id="openfilm" size={20} />}
-        title={`Harvest ${s?.version ?? ''}`.trim()}
-        badge={s?.isBetaBuild ? <span className="rounded-full bg-[var(--bg-field)] px-2 py-px text-[11px] font-medium text-[var(--text-muted)]">beta</span> : null}
-        description={description}
-        control={<>{hasNotes(s?.version) ? <WhatsNewLink /> : null}{control}</>}
-      >
-        {s?.status === 'downloading' ? (
-          <div className="h-1 overflow-hidden rounded-full bg-[var(--bg-field)]" role="progressbar" aria-valuenow={Math.round(s.progress)} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-full rounded-full bg-[var(--accent)] transition-[width]" style={{ width: `${Math.max(2, s.progress)}%` }} />
-          </div>
-        ) : null}
-      </SettingsItem>
     </SettingsGroup>
   );
 }

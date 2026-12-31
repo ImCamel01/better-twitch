@@ -24,7 +24,6 @@ import { SettingsButton, SettingsField, SettingsGroup, SettingsLinkButton, setti
 import css from './settings.module.css';
 
 /** Where a new built-in provider is proposed, and what it needs. */
-const ADDING_PROVIDERS = 'https://github.com/openfilm/openfilm/blob/main/CONTRIBUTING.md#adding-a-media-provider';
 
 /** Video search: a clip's frame with its play mark, found with a magnifier (as image search finds a picture). */
 const VideoSearch = createLucideIcon('video-search', [
@@ -380,9 +379,6 @@ export function AddProviderDialog({ onCustom, onClose }: { onCustom: () => void;
       </ol>
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <SettingsButton variant="primary" onClick={onCustom}>{t('settings.providers.addCustomAction')}</SettingsButton>
-        <a href={ADDING_PROVIDERS} target="_blank" rel="noreferrer" className={`${settingsLink} text-[14.5px]`}>
-          {t('settings.providers.addHow')}<ExternalLink size={12} />
-        </a>
       </div>
     </Card>
   );

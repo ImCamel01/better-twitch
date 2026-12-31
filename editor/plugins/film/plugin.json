@@ -207,7 +207,7 @@
             "ko": "다른 곳용으로 내보내기",
             "es": "Exportar para otros programas"
           },
-          "description": "Studio's Export, for whatever leaves OpenFilm: a video in another codec, shape or size (video), a GIF, the sound mixed or in stems (audio), frames (stills, poster), the subtitles as a file, slides, the timeline as an editing project for another editor (nle: Premiere Pro, DaVinci Resolve, Final Cut Pro, OpenTimelineIO, Jianying, CapCut), or the project itself. In an editing project clips and sounds stay cut and movable, and caption tracks editable where the format has them; a page written as code arrives as a video of it, its words no longer typed there (in Jianying and CapCut a line of words from OpenFilm's text library stays text). Goes to the person's exports folder, never over an earlier file, unless a folder is named; a Jianying or CapCut draft goes into that app's own drafts when it is on this computer. The person sees it in Export's list, and can stop it. Says where each file is.",
+          "description": "Studio's Export, for whatever leaves Harvest: a video in another codec, shape or size (video), a GIF, the sound mixed or in stems (audio), frames (stills, poster), the subtitles as a file, slides, the timeline as an editing project for another editor (nle: Premiere Pro, DaVinci Resolve, Final Cut Pro, OpenTimelineIO, Jianying, CapCut), or the project itself. In an editing project clips and sounds stay cut and movable, and caption tracks editable where the format has them; a page written as code arrives as a video of it, its words no longer typed there (in Jianying and CapCut a line of words from Harvest's text library stays text). Goes to the person's exports folder, never over an earlier file, unless a folder is named; a Jianying or CapCut draft goes into that app's own drafts when it is on this computer. The person sees it in Export's list, and can stop it. Says where each file is.",
           "effects": "write",
           "args": [
             "kind",
@@ -217,7 +217,7 @@
             "type": "object",
             "properties": {
               "kind": {
-                "description": "What: video, gif, audio, stills, poster (one frame), subtitles, slides, nle (an editing project), project (OpenFilm's own, to hand on).",
+                "description": "What: video, gif, audio, stills, poster (one frame), subtitles, slides, nle (an editing project), project (Harvest's own, to hand on).",
                 "type": "string",
                 "enum": [
                   "video",

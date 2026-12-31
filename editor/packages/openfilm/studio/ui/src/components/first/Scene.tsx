@@ -219,7 +219,7 @@ export function Scene({ step, scene, leaving }: {
             : step === 'welcome' ? <section className={css.cover} lang={language}>
               <div className={css.intro} data-first-hello="">
                 <h1 aria-label={t('firstTime.welcome')}>
-                  <span aria-hidden><BrandLogo size={43} /></span>OpenFilm
+                  <span aria-hidden><BrandLogo size={43} /></span>Harvest
                 </h1>
                 <p>{t('firstTime.welcomeSay')}</p>
               </div>

@@ -391,7 +391,7 @@ svg { flex: none; display: block; }
       placeIcon(now), el('b', { text: now?.name }), icon('down', 13, 2)), onPick: () => {} });
     const key = (/** @type {number} */ n) => el('kbd', { text: mac ? `⌥${n}` : `Alt ${n}` });
     const card = el('div', { class: 'card menu', role: 'dialog', 'aria-label': w.keep, tabindex: '-1' },
-      head && el('div', { class: 'head' }, 'OpenFilm', el('small', { text: head })),
+      head && el('div', { class: 'head' }, 'Harvest', el('small', { text: head })),
       el('div', { class: 'destination' }, el('span', { text: w.into }), into.node),
       video && el('div', { class: 'video' }, el('div', { class: 'cover' }, face(video.cover, 'play'), video.length && el('small', { text: time(video.length) })), el('div', {}, el('b', { text: video.title }), video.by && el('span', { text: video.by }))),
       video && el('div', { class: 'both' },

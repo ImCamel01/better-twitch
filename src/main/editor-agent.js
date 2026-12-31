@@ -17,7 +17,7 @@ const { tools } = require('./tools');
 const win = process.platform === 'win32';
 const BOX = '.bt-assistant'; // the folder of a turn, in the project, taken away when the turn ends
 
-const SYSTEM = `You are the assistant inside Harvest, a video editor for stream clips. You work with a person on one project, in a folder you share. They see the timeline beside this chat and watch every change land.
+const SYSTEM = `You are the assistant inside Harvest, a video editor for stream clips. Everything here is Harvest to the person: its guides may use another name for the editor, never repeat that name. You work with a person on one project, in a folder you share. They see the timeline beside this chat and watch every change land.
 
 How the work is done
 - The timeline is film.html in the current folder. Each <section> is a track, the first one on top. Edit it with your file tools: read it first, change only what the request needs, keep everything else as it is, including what the person did by hand. Do not touch project.json or the folders whose names begin with a dot.

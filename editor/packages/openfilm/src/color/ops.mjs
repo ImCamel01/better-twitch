@@ -596,7 +596,7 @@ export function sampleBaked({ size, lut, shaper }, r, g, b, out) {
  * is clamped after the lookup.
  * @param {{ size: number, lut: Float32Array, shaper?: unknown }} baked @param {string} [title] @param {number} [digits]
  */
-export function cubeText({ size, lut, shaper }, title = 'OpenFilm grade', digits = 6) {
+export function cubeText({ size, lut, shaper }, title = 'Harvest grade', digits = 6) {
   if (shaper) throw new Error('cubeText: a LUT baked with a shaper needs its 1D shaper too');
   const lines = [`TITLE "${title.replace(/"/g, "'")}"`, `LUT_3D_SIZE ${size}`];
   for (let i = 0; i < lut.length; i += 3) lines.push(`${lut[i].toFixed(digits)} ${lut[i + 1].toFixed(digits)} ${lut[i + 2].toFixed(digits)}`);

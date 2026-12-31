@@ -24,7 +24,7 @@ export const errorText = (e) => e instanceof Error ? e.message : 'something went
 /** @param {Res} res @param {number} status @param {unknown} body */
 export function json(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(JSON.stringify(body));
+  res.end(JSON.stringify(status >= 400 && body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? { ...body, error: body.error.replace(/\bOpenFilm\b/g, 'Harvest') } : body));
 }
 
 /**

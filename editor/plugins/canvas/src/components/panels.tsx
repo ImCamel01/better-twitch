@@ -1332,7 +1332,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
               <div className={`${MENU} p-0`}>
                 {openFilmPending ? (
                   <button type="button" className="of-menu-item" onClick={() => { setOpen(null); connectService('openfilm'); }}>
-                    <span className="of-menu-icon"><ProviderMark id="openfilm" size={15} /></span>OpenFilm · {modelLabel}
+                    <span className="of-menu-icon"><ProviderMark id="openfilm" size={15} /></span>Harvest · {modelLabel}
                   </button>
                 ) : null}
                 <ModelMenu verb={data.make} state={board.providers ?? null} follow

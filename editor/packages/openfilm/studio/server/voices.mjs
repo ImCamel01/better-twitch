@@ -79,7 +79,7 @@ async function catalog() {
   if (connected) await forgetPending().catch(() => {});
   const offered = await engines();
   return { voices: voiceAssets().map((v) => shown(v, connected)),
-    services: [{ id: 'openfilm', name: 'OpenFilm', connected, models: [], clone: offered.length > 0, sync: false, import: false,
+    services: [{ id: 'openfilm', name: 'Harvest', connected, models: [], clone: offered.length > 0, sync: false, import: false,
       minSeconds: 5, maxSeconds: 180, engines: offered, consoleUrl: service().keysUrl }] };
 }
 

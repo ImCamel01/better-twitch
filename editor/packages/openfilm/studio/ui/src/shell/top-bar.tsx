@@ -36,7 +36,6 @@ import { AppMenu } from '@/components/AppMenu';
 import { useChatHere } from '@/lib/app-mode';
 import { ChatHome } from '@/components/chat-home/ChatHome';
 import { NotificationsButton } from '@/components/Notifications';
-import { HomeEvent } from '@/components/HomeEvent';
 import { DesktopWorkbenchTabs } from '@/components/DesktopWorkbenchTabs';
 import { ProjectNavigator, type SidePage } from '@/components/DesktopNavigation';
 import { LibraryHead } from '@/components/film-library/FilmLibrary';
@@ -684,8 +683,6 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
     {createPortal(<>{pageHost}{header}</>, document.body)}
     {newProjectOpen && <NewProjectDialog onClose={() => setNewProjectOpen(false)}
       onOpen={id => { setNewProjectOpen(false); pickProject(id); }} />}
-    {scope && home && page === 'home' && !newProjectOpen && !searching && frame.settingsOpen === null && !frame.toast.current &&
-      !startingChat && (!open || docked) && <HomeEvent />}
     <SearchPalette open={searching} projectId={windowProject} onClose={() => setSearching(false)}
       onOpenProject={pickProject}
       onOpenChat={(id, session) => { showPage(null); void navigation.open(id, session); }}

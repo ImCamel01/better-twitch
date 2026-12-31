@@ -25,7 +25,6 @@ import { DesktopHome } from './shell/desktop-home';
 import { studioHost } from './lib/host';
 import { go, KEEP_MAX, keepPages, keptPages } from './lib/navigate';
 import { pageFront } from './lib/page-front';
-import { WhatsNew } from './components/WhatsNew';
 import { First } from './components/first/First';
 import { useKeptOfPages } from './components/library-page/reveal';
 import { sourcesApi } from './lib/project-sources';
@@ -135,7 +134,7 @@ export function App() {
           <ProjectsPopover open currentProjectId="" onOpen={(next) => go(`/projects/${next}`)} onCurrentRemoved={() => {}} />
         </div>
       );
-  return <>{page}<KeepsakeNotice /><ConnectionNotice /><First projectId={id} after={<WhatsNew />} /><ScrollThumb /></>;
+  return <>{page}<KeepsakeNotice /><ConnectionNotice /><First projectId={id} after={null} /><ScrollThumb /></>;
 }
 
 /**

@@ -52,7 +52,7 @@ function mediaPacks(library: LibraryIndex | null, lang: Language): Pack[] {
     if (!items.length) continue;
     const title = wordIn(source.words, 'title', lang, nameOf(source.name, lang));
     const about = wordIn(source.words, 'about', lang, source.about ?? '');
-    const author = makerName(source.by ?? 'OpenFilm');
+    const author = makerName(source.by ?? 'openfilm');
     const sections = source.sections ?? [];
     const search = [title, about, author, ...sections.map(s => nameOf(s.name, lang)), ...items.map(it => fileWords(it, lang))].join(' ').toLocaleLowerCase();
     // Give each subject on a mixed pack's cover a chance, even if its first few files are similar.

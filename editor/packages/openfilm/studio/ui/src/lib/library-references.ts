@@ -70,7 +70,7 @@ export function itemReference(item: ReadyMade, sort: ItemSort, { name, kind, pic
     id: `library:item:${item.id}`, owner: 'library', kind: sort, label: name, detail: kind, icon, shows: false,
     ...(picture ? { image: { src: picture } } : {}),
     facts: [
-      `${JSON.stringify(item.name.en)}, ${what}, from OpenFilm's library; it is not in the project yet.`,
+      `${JSON.stringify(item.name.en)}, ${what}, from Harvest's library; it is not in the project yet.`,
       like ? `It is: ${line(like, 200)}.` : '',
       item.durationMs ? `${(item.durationMs / 1000).toFixed(1)} s long.` : '',
       words ? `The person typed these words for it: ${JSON.stringify(line(words, 400))}.` : '',

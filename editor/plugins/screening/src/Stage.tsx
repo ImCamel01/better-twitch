@@ -108,7 +108,7 @@ export function Stage({ stage, folder, preview, picture, lifted, live, veil, not
             <div data-capture-hide="" className="relative flex flex-col items-center gap-3">
               {!unread && !paused && !watching && !live ? (
                 <span data-screening-brand="" className="inline-flex items-center gap-1.5 text-[17px] font-semibold tracking-tight opacity-75">
-                  <BrandLogo size={20} /><span aria-hidden>OpenFilm</span>
+                  <BrandLogo size={20} /><span aria-hidden>Harvest</span>
                 </span>
               ) : null}
               <span role="status" className="inline-flex items-center gap-2">{making && !unread ? <Loader2 size={15} strokeWidth={2} className="animate-spin" aria-hidden /> : null}{unread ?? making ?? nothing}</span>

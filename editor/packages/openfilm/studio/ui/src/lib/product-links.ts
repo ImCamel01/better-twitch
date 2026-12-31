@@ -2,9 +2,9 @@ import type { Language } from '@/i18n';
 
 /** Public destinations used by the app menu. */
 export const PRODUCT_LINKS = {
-  docs: 'https://openfilm.dev/docs/',
-  github: 'https://github.com/openfilm/openfilm',
-  feedback: 'https://github.com/openfilm/openfilm/issues/new/choose',
+  docs: 'https://github.com/ImCamel01/harvest',
+  github: 'https://github.com/ImCamel01/harvest',
+  feedback: 'https://github.com/ImCamel01/harvest/issues',
 } as const;
 
 export function discordChannel(language: Language) {

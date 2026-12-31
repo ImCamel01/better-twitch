@@ -36,7 +36,7 @@ export function downloadKit(draft: Draft, language = 'en') {
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'OpenFilm-' + draft.id.slice(0, 8) + '.zip';
+  a.download = 'Harvest-' + draft.id.slice(0, 8) + '.zip';
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }

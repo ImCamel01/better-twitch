@@ -10,6 +10,7 @@ const E = require('./editor-effects');
 const { tools, run } = require('./tools');
 const agent = require('./editor-agent');
 const { clean } = require('./names');
+const { ownName } = require('./own-name');
 
 const SOUNDS = ['whoosh-short', 'whoosh-swing', 'boom-trailer', 'boom-metal', 'boing', 'sad-trombone', 'bell-ding', 'ding-ding', 'applause', 'click', 'drop', 'pluck', 'glitch-short', 'camera-shutter', 'error', 'confirm', 'question', 'idea', 'message', 'riser-noise', 'heartbeat'];
 
@@ -333,18 +334,18 @@ async function chat(editor, id, message, { model, files = [], picked = [] } = {}
       brought.length ? `Files given with this message, copied into the project: ${brought.join(', ')}` : '', '</project>',
     ].filter(Boolean).join('\n');
     const system = agent.SYSTEM.replace('ASKFIRST', agent.ASK[s.editorChatApply] || agent.ASK.small).replace('STYLES', require('./caption-presets').PRESETS.map((p) => p.id).join('|')).replace('SOUNDS', Object.keys(ctx.sounds).join('|') || 'none here');
-    const go = async (session) => who.turn({ box, system, session, model, signal, step, text: (t) => { mine.text = t; tell(); },
+    const go = async (session) => who.turn({ box, system, session, model, signal, step, text: (t) => { mine.text = ownName(t); tell(); },
       message: `${about}\n\n${session || !(meta.chat || []).length ? '' : `Said before in this chat:\n${remembered(meta.chat)}\n\n`}${message}` });
     let answer;
     try { answer = await go(sessions[who.id]); } catch (e) { if (!e.gone || !sessions[who.id]) throw e; answer = await go(null); }
     const done = await settle(editor, id, before, did, mine.steps);
     editor.keep(id, { ...editor.meta(id), sessions: { ...sessions, [who.id]: answer.session } });
-    return say(editor, id, { role: 'you', text: message }, { role: 'claude', by: who.id, text: answer.text.trim() || 'Done.', ...done });
+    return say(editor, id, { role: 'you', text: message }, { role: 'claude', by: who.id, text: ownName(answer.text.trim()) || 'Done.', ...done });
   } catch (e) {
     // What was changed before it stopped stays, and can be undone like any other.
     const done = before ? await settle(editor, id, before, [], mine.steps).catch(() => ({})) : {};
     const stopped = signal.aborted, limit = /limit|quota|429|overloaded/i.test(e.message);
-    return say(editor, id, { role: 'you', text: message }, { role: 'claude', by: who.id, bad: !stopped, text: stopped ? 'Stopped.' : limit ? `Your ${who.name} plan says it's at its limit for now: ${e.message}` : e.message, ...done });
+    return say(editor, id, { role: 'you', text: message }, { role: 'claude', by: who.id, bad: !stopped, text: stopped ? 'Stopped.' : limit ? `Your ${who.name} plan says it's at its limit for now: ${e.message}` : ownName(e.message), ...done });
   } finally { clearTimeout(later); await box?.close(); turn = null; }
 }
 

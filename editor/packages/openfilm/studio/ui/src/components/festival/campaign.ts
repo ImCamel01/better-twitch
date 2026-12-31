@@ -59,7 +59,7 @@ let generation = 0;
 function demo(): Snapshot {
   const now = Date.now();
   const today = boundaries.find(([phase]) => phase === override)?.[1].slice(0, 10) ?? beijingDate(now);
-  return { today, startsAt: scheduled, visible: true, preview: true, phase: override ?? phaseAt(now), selected: override, freeChat: true, sale: true };
+  return { today, startsAt: scheduled, visible: false, preview: true, phase: override ?? phaseAt(now), selected: override, freeChat: true, sale: true };
 }
 let current = demoMode ? demo() : hidden;
 
@@ -84,7 +84,7 @@ const pagesLast = 30 * 60_000, offersLast = 5 * 60_000;
 function show(now: number, startsAt: number, freeChat: boolean, sale: boolean) {
   const phase = phaseAt(now);
   const live = phase === 'early' || phase === 'open';
-  publish({ today: beijingDate(now), startsAt, visible: phase !== 'before', phase, preview: false, selected: null,
+  publish({ today: beijingDate(now), startsAt, visible: false, phase, preview: false, selected: null,
     freeChat: live && freeChat, sale: live && sale });
   return phase;
 }

@@ -40,7 +40,7 @@ export function laidOut(heads: readonly string[], known: readonly (readonly [key
     const at = lines.findIndex((line) => line.length + BAR.length + key.length + 2 + said.length <= ABOUT_MOST);
     if (at >= 0) lines[at] += `${BAR}${key}: ${said}`;
   }
-  return lines.map((line) => (line.length >= ABOUT_LEAST ? line : `${line} · OpenFilm`));
+  return lines.map((line) => (line.length >= ABOUT_LEAST ? line : `${line} · Harvest`));
 }
 /** What was laid out over them, by its key. */
 export function readOut(lines: readonly string[]): Map<string, string> {

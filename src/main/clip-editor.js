@@ -13,6 +13,7 @@ const { tools, run } = require('./tools');
 const { fileFor, folderFor, factsOf, projectsIn, release } = require('./saves');
 const { clean } = require('./names');
 const { Projects, slug } = require('./projects');
+const { ownName, theirs } = require('./own-name');
 const { move, left } = require('./projects-move');
 const chat = require('./editor-chat');
 const M = require('./short-model');
@@ -486,7 +487,7 @@ class ClipEditor {
       const read = (d) => { out = (out + d).slice(-20000); onText?.(String(d)); };
       child.stdout.on('data', read); child.stderr.on('data', read);
       child.on('error', reject);
-      child.on('close', (code) => { if (!code) return resolve(out); console.error('clip editor', args[0], args[1], out); reject(new Error(out.trim().split('\n').at(-1)?.slice(0, 200) || 'The Clip Editor stopped.')); });
+      child.on('close', (code) => { if (!code) return resolve(out); console.error('clip editor', args[0], args[1], out); reject(new Error(ownName(out.trim().split('\n').at(-1) || '').slice(0, 200) || 'The Clip Editor stopped.')); });
       if (args[1] === 'render') this.busy = child;
       started?.(child, reject);
     });
@@ -607,7 +608,7 @@ class ClipEditor {
       const make = captionsApi.asked(this.core, url)?.make;
       if (make && this.current) this.core.send('clip-editor', { id: this.current, ask: 'captions', fill: make });
       // Anywhere else is a page of the web, such as where a service's key is made: the person's own browser has it.
-      if (/^https:\/\//.test(url)) shell.openExternal(url).catch(() => {});
+      if (/^https:\/\//.test(url) && !theirs(url)) shell.openExternal(url).catch(() => {});
       return { action: 'deny' };
     });
     this.view.webContents.on('will-navigate', (e, url) => { if (!local(url)) e.preventDefault(); });

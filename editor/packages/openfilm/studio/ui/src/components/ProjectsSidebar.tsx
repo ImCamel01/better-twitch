@@ -16,7 +16,6 @@ import { usePlugins } from '@/lib/plugins';
 import { markOf } from '@/lib/marks';
 import { sourcesApi, type News } from '@/lib/project-sources';
 import { useOpenFilmAccount } from '@/lib/providers';
-import { showWhatsNew } from '@/lib/whats-new';
 import { Avatar } from './settings/AccountGroup';
 import { BRAND_FILL, DesktopDialog } from './DesktopDialog';
 import styles from './ProjectsSidebar.module.css';
@@ -165,10 +164,7 @@ function VersionCard() {
   /* nothing to restart for: the whole card is one button, to what is new in this version */
   if (!ready && !(info.newer && info.latest)) {
     return (
-      <button type="button" className={`${styles.version} ${styles.versionButton}`} data-projects-version={info.version} onClick={showWhatsNew}>
-        <strong>{t('projects.versionLine').replace('{version}', info.version)}</strong>
-        <small>{t('projects.versionNotes')}</small>
-      </button>
+      <div className={styles.version} data-projects-version={info.version}><strong>{t('projects.versionLine').replace('{version}', info.version)}</strong></div>
     );
   }
   return (
