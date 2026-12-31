@@ -16,7 +16,7 @@ Watch Twitch and Kick live, clip any moment, edit it, and keep every clip organi
 
 Not sure which Mac you have? Apple menu, then **About This Mac**. "Chip: Apple M..." means an M chip.
 
-Nothing else to install. Everything the app needs is inside it.
+Watching, clipping and editing work right away, with nothing else to install.
 
 ## Opening it the first time
 
@@ -43,7 +43,7 @@ The app looks for new versions by itself. **Windows:** click **Restart to update
 - An assistant in the editor. Say what you want changed and it does it.
 - Auto Clipper: give it a long video and get finished clips back.
 
-The assistant and Auto Clipper use your own Claude or ChatGPT plan, which you connect in Settings. Everything else works without one. Captions download a speech model of about 500 MB the first time.
+The assistant and Auto Clipper use your own Claude or ChatGPT plan. Settings walks you through connecting it, which takes one extra install. Everything else works without a plan. Captions download a speech model of about 500 MB the first time.
 
 Windows is new and less tested than Mac. If something breaks, [open an issue](https://github.com/ImCamel01/harvest/issues).
 
