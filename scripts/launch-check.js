@@ -28,10 +28,15 @@ const { _electron } = require('playwright-core');
 
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-launch-'));
   const app = await _electron.launch({ executablePath: exe, env: { ...process.env, BT_DATA: data } });
+  const errors = [], said = [];
+  for (const out of [app.process().stdout, app.process().stderr]) out.on('data', (d) => said.push(String(d)));
   const page = await app.firstWindow();
-  const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.getByText('How do you want to watch?').waitFor({ timeout: 60000 });
+  page.on('console', (m) => said.push(m.text()));
+  await page.getByText('How do you want to watch?').waitFor({ timeout: 60000 }).catch(async (e) => {
+    console.error('page', page.url(), await page.content().catch(String), '\nerrors', errors, '\nsaid', said.join('\n'));
+    throw e;
+  });
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('window opened');
   await app.close();
