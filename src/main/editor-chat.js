@@ -14,6 +14,8 @@ const { ownName } = require('./own-name');
 
 const SOUNDS = ['whoosh-short', 'whoosh-swing', 'boom-trailer', 'boom-metal', 'boing', 'sad-trombone', 'bell-ding', 'ding-ding', 'applause', 'click', 'drop', 'pluck', 'glitch-short', 'camera-shutter', 'error', 'confirm', 'question', 'idea', 'message', 'riser-noise', 'heartbeat'];
 
+const WORKING = 'The assistant is still editing. Stop it first, or wait for it.';
+
 async function load(editor, id) {
   E.use(await editor.lib('clip-motion'), await editor.lib('speed-curve'));
   const dir = editor.dir(id), meta = editor.meta(id), text = await fsp.readFile(path.join(dir, 'film.html'), 'utf8');
@@ -145,6 +147,7 @@ async function followPaths(editor, id, meta, dir, spans, stage) {
 // Changes the timeline. Returns the lines that say what changed; the state before is kept for undo.
 // quiet: part of an answer, whose Undo covers it.
 async function perform(editor, id, actions, { quiet = false } = {}) {
+  if (!quiet && turn?.id === id) throw new Error(WORKING);
   const { dir, meta, text, doc, write } = await load(editor, id);
   const before = await snapshot(dir);
   const needsWords = actions.some((a) => ['cut_silence', 'captions'].includes(a.type) || a.name === 'swears');
@@ -218,7 +221,7 @@ async function move(editor, id, redo) {
   editor.keep(id, meta);
   return chat;
 }
-const undo = (editor, id) => move(editor, id, false);
+const undo = (editor, id) => { if (turn?.id === id) throw new Error(WORKING); return move(editor, id, false); };
 
 // The timeline was written to disk. A change made by hand there ends what the app itself could redo, or Redo would bring
 // that back in place of the hand's. What the arrows write, and what the app's own steps look like, is not one.
@@ -239,6 +242,7 @@ async function captionsByHand(editor, id, step, was) {
 
 // The header's arrows: the newest change wins, whether the chat made it or it was made by hand in the editor.
 async function arrow(editor, id, redo) {
+  if (turn?.id === id) throw new Error(WORKING);
   const step = (redo ? editor.redos : editor.undos).get(id)?.at(-1);
   if (step) {
     const now = await fsp.readFile(path.join(editor.dir(id), 'film.html'), 'utf8');
@@ -312,6 +316,7 @@ async function chat(editor, id, message, { model, files = [], picked = [] } = {}
   };
   let box, before;
   try {
+    await editor.live?.(id, true);
     const listened = step('Listening to your clip');
     const { dir, meta, doc } = await load(editor, id);
     const ctx = context(editor, meta, dir, await wordsByFile(editor, meta));
@@ -339,6 +344,9 @@ async function chat(editor, id, message, { model, files = [], picked = [] } = {}
     let answer;
     try { answer = await go(sessions[who.id]); } catch (e) { if (!e.gone || !sessions[who.id]) throw e; answer = await go(null); }
     const done = await settle(editor, id, before, did, mine.steps);
+    const shown = step('Showing it on the timeline');
+    await editor.livePlayed?.(id, signal);
+    shown(true);
     editor.keep(id, { ...editor.meta(id), sessions: { ...sessions, [who.id]: answer.session } });
     return say(editor, id, { role: 'you', text: message }, { role: 'claude', by: who.id, text: ownName(answer.text.trim()) || 'Done.', ...done });
   } catch (e) {
@@ -346,7 +354,7 @@ async function chat(editor, id, message, { model, files = [], picked = [] } = {}
     const done = before ? await settle(editor, id, before, [], mine.steps).catch(() => ({})) : {};
     const stopped = signal.aborted, limit = /limit|quota|429|overloaded/i.test(e.message);
     return say(editor, id, { role: 'you', text: message }, { role: 'claude', by: who.id, bad: !stopped, text: stopped ? 'Stopped.' : limit ? `Your ${who.name} plan says it's at its limit for now: ${e.message}` : ownName(e.message), ...done });
-  } finally { clearTimeout(later); await box?.close(); turn = null; }
+  } finally { clearTimeout(later); await box?.close().catch(() => {}); turn = null; await editor.live?.(id, false); editor.core.send('clip-editor', { id, over: true }); }
 }
 
 // After an answer: captions follow a cut made by hand of the assistant, and everything it changed is one Undo.

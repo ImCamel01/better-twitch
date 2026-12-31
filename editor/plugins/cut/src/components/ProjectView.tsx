@@ -85,7 +85,7 @@ import { splitHalves, splitOnFrame } from '../lib/timeline-split';
 import { freezeSourceMs } from '../lib/freeze-frame';
 import { ladderStepMs, THUMB_CELL_PX, thumbAnchorTimes } from '../lib/thumb-cache';
 import {
-  clipThumbId, emptyFilm, liftedStyle, overridesToken, stillHasSmallCopy, stillThumbUrl, stripCell, stripHas, stripShots, useFilm, useFilmCover, useFilmFiles, useLoadedThumbs, useReloadPicture, useStillThumbs, useThumbStrips, versionOf, type Step,
+  clipThumbId, emptyFilm, liftedStyle, overridesToken, stillHasSmallCopy, stillThumbUrl, stripCell, stripHas, stripShots, joinLive, livePlaying, onLive, playLive, useFilm, useFilmCover, useFilmFiles, useLoadedThumbs, useReloadPicture, useStillThumbs, useThumbStrips, versionOf, type Step,
 } from '@openfilm/film/page';
 import { droppedOverrides, overridesSetBy, overrideTarget, undoneFields, type DroppedEdits, type PersonEdit } from '../lib/dropped-overrides';
 import { canvasFor, firstPictureSize, fitToCanvas } from '../lib/canvas-fit';
@@ -380,7 +380,16 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, [projectId]), (latest) => {
     adoptFilm(latest);
     setFilmMissing((was) => (!latest.filmMissing ? null : was === 'none' ? 'none' : 'gone'));
-  }, { presentOnDraw: true, editUnavailable: t('plugin.cut.project.filmBroken'), changedMeanwhile: t('plugin.cut.project.changedMeanwhile'), noFilmYet: () => filmNoneRef.current });
+  }, { presentOnDraw: true, editUnavailable: t('plugin.cut.project.filmBroken'), changedMeanwhile: t('plugin.cut.project.changedMeanwhile'), noFilmYet: () => filmNoneRef.current,
+    playOut: (before, after, show, gone) => playLive(before, after, {
+      lengthOf: (src) => blocksRef.current.reduce<number | undefined>((n, b) => (b.src === src && b.kind !== 'caption' ? Math.max(n ?? 0, ((b.inMs ?? 0) + (b.endMs - b.startMs) * (b.speed ?? 1)) / 1000) : n), undefined),
+      show: (film, picture) => ReactDOM.flushSync(() => show(film, picture)),
+      seek: (seconds) => seekRef.current(seconds * 1000),
+      gone: () => gone() || !inFrontRef.current,
+    }) });
+  /* what the app around the editor waits for before the assistant's turn is over: every change of it shown */
+  React.useEffect(() => joinLive({ check: () => film.folder.current.check(), caughtUp: () => film.folder.current.caughtUp() }), [film.folder]);
+  const liveShown = React.useSyncExternalStore(onLive, () => !livePlaying());
   personSteps.current = film.steps.done;
   filmRef.current = film.film;
   const { candidate, present, showUndrawn } = film;
@@ -421,10 +430,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   mediaSourcesRef.current = mediaSources;
   /* the caption tracks' files: read again when the folder changed (the agent may have written one), the picture too */
   React.useEffect(() => {
-    if (!rawListing) return;
+    /* captions written with cuts still being played wait for them */
+    if (!rawListing || !liveShown) return;
     refreshCaptionTracks(projectId);
     readCaptions();
-  }, [rawListing, projectId, readCaptions]);
+  }, [rawListing, projectId, readCaptions, liveShown]);
   React.useEffect(() => () => setCaptionSelection(null), [projectId]);
   /* which workbench is shown (the canvas over the panes, the edit, Motion, a plugin's surface) is the shell's
      (shell/workbenches); what it asks of the edit as it changes that is kept here */

@@ -566,7 +566,7 @@ class ClipEditor {
       if (this.wanted !== id) return STALE;
       if (load && !right()) throw failure('load', "The Editor's page didn't load.");
       if (!right()) throw failure('mismatch', 'The Editor came back with a different project, so it was not shown.');
-      this.current = id; this.own = own;
+      this.current = id; this.own = own; this.tellLive();
       this.log.add('loaded', { card: auto || meta.auto, project: short(id), ms: Date.now() - began });
       // The panel with the files, sounds, text and effects shows from the start, unless Settings says to leave it as it was.
       if (this.core.settings.editorPanel) this.view.webContents.executeJavaScript(`new Promise((done) => { let n = 0; const look = () => { const b = document.querySelector('[data-viewer-library]'); if (!b && n++ < 100) return setTimeout(look, 200); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); done(); }; look(); })`).catch(() => {});
@@ -631,6 +631,32 @@ class ClipEditor {
     this.view.setVisible(true);
   }
   hide() { this.view?.setVisible(false); }
+
+  // The assistant at work in a project: its editor takes no edits by hand meanwhile, and what is written is played on the
+  // timeline step by step, unless Settings says not to. Said again whenever the view loads a project (show).
+  async live(id, on) {
+    this.liveIn = on ? id : null;
+    // A change by hand still on its way to the file is written first.
+    if (on && this.current === id) await this.inView('new Promise((r) => setTimeout(r, 250))', 1000);
+    await this.tellLive();
+  }
+  tellLive() {
+    const on = !!this.current && this.liveIn === this.current, said = JSON.stringify({ on, play: this.core.settings.editorLive !== false });
+    return this.inView(`window.__btLiveWant = ${said}; window.__btLive?.set(${said}); 1`, 2000);
+  }
+  // Until everything the assistant wrote has been played. Stop shows the rest at once.
+  async livePlayed(id, signal) {
+    if (this.current !== id) return;
+    const skip = () => this.inView('window.__btLive?.skip(); 1', 1000);
+    if (signal.aborted) await skip(); else signal.addEventListener('abort', skip, { once: true });
+    await this.inView('window.__btLive?.finish().then(() => 1)', 45000);
+    signal.removeEventListener('abort', skip);
+  }
+  // A page that is closing or stuck never holds up the app.
+  inView(code, ms) {
+    if (!this.view) return Promise.resolve();
+    let t; return Promise.race([this.view.webContents.executeJavaScript(code).catch(() => {}), new Promise((r) => { t = setTimeout(r, ms); })]).finally(() => clearTimeout(t));
+  }
 
   // Opens one of the library's shelves in the editor: the project's own files, sounds, text and so on.
   tool(name) {

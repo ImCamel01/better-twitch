@@ -30,7 +30,7 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
   const [side, setSide] = useState('claude'), [version, setVersion] = useState(0), [framing, setFraming] = useState(false), [exporting, setExporting] = useState(null), [panel, setPanel] = useState(false), [quietAsked, setQuietAsked] = useState(0);
   const [wide, setWide] = useState(() => Number(localStorage.getItem('editor-side')) || 340), [shownBeside, setShownBeside] = useState(() => localStorage.getItem('editor-side-open') !== 'no');
   const space = useRef(), turn = useRef(0), put = useRef(null), ready = !!info && info.id === project;
-  const mineOut = !!exporting && exporting.id === project && ['starting', 'making', 'finishing'].includes(exporting.state), busy = working || (mineOut && 'export');
+  const mineOut = !!exporting && exporting.id === project && ['starting', 'making', 'finishing'].includes(exporting.state), busy = working || (mineOut && 'export'), held = !!busy || !!thinking;
   const home = from === 'auto' ? 'Auto Clipper' : 'Home', empty = ready && !info.clips.length;
   const open = shownBeside || panel, widen = (w) => { const n = Math.round(Math.max(SIDE[0], Math.min(SIDE[1], w))); setWide(n); localStorage.setItem('editor-side', n); };
   const showBeside = (on) => { setShownBeside(on); if (!on) setPanel(false); localStorage.setItem('editor-side-open', on ? 'yes' : 'no'); };
@@ -70,6 +70,8 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
     look(); const t = setInterval(look, 700); return () => clearInterval(t);
   }, [ready, adding, framing, project]);
   useEffect(() => { setThinking(false); }, [project]);
+  // The top bar is outside this page's own box, so the whole window is told.
+  useEffect(() => { document.documentElement.toggleAttribute('data-held', !!thinking); return () => document.documentElement.removeAttribute('data-held'); }, [thinking]);
 
   const run = async (kind, note, work) => {
     setBusy(kind); setStatus(note ? { text: note } : null);
@@ -87,7 +89,8 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
     else if (d.found) load().catch(() => {});
     else if (d.setup) setStatus({ text: 'Setting up the editor. This downloads about 200 MB, one time only' });
     else if (d.following != null) { const note = `Finding the person, ${d.following}%`; if (busy === 'change') setStatus({ text: note }); }
-    else if (d.turn) setThinking(true);
+    else if (d.turn) { setThinking(true); setFraming(false); }
+    else if (d.over) setThinking(false);
     else if (d.ask === 'cut-silence' && !busy) { beside('words'); setQuietAsked((n) => n + 1); }
     else if (d.ask === 'captions' && !busy) caption(d.fill);
   });
@@ -119,32 +122,32 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
 
   const called = title ? `“${title}”` : 'your project';
   const total = info?.clips.reduce((n, c) => n + c.duration, 0) || 0;
-  const note = <p className={`ce-status ${status?.bad ? 'bad' : ''}`} role="status">{status?.text}{status?.clip && <button className="tiny" onClick={() => go({ view: 'library', clip: status.clip })}>Open in Library</button>}{status?.undo && <button className="tiny" onClick={undoChat}>Undo this</button>}</p>;
+  const note = <p className={`ce-status ${status?.bad ? 'bad' : ''}`} role="status">{status?.text}{status?.clip && <button className="tiny" onClick={() => go({ view: 'library', clip: status.clip })}>Open in Library</button>}{status?.undo && !thinking && <button className="tiny" onClick={undoChat}>Undo this</button>}</p>;
   return <div className={`clip-editor ${open ? '' : 'alone'}`} style={{ '--side': `${wide}px` }} data-project={project}>
     <InBar>
       <button className="ce-back" aria-label={home} title={home} onClick={back}><House size={15} />{home}</button>
       <div className="ce-title">
-        <input value={name} disabled={!ready} aria-label="Project name" title="Rename" maxLength={100} onChange={(e) => { setName(e.target.value); setDirty(true); }} onBlur={() => (name.trim() && name !== info?.name ? call('clipEditorRename', project, name).then((n) => { setName(n); setInfo((i) => i && { ...i, name: n }); setSavedAt(Date.now()); }) : Promise.resolve(setName(info?.name || name))).then(() => setDirty(false), bad)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        <input value={name} disabled={!ready || thinking} aria-label="Project name" title="Rename" maxLength={100} onChange={(e) => { setName(e.target.value); setDirty(true); }} onBlur={() => (name.trim() && name !== info?.name ? call('clipEditorRename', project, name).then((n) => { setName(n); setInfo((i) => i && { ...i, name: n }); setSavedAt(Date.now()); }) : Promise.resolve(setName(info?.name || name))).then(() => setDirty(false), bad)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
         {info && <span><span className="ce-about">{[info.streamer, info.site, time(info.length ?? total)].filter(Boolean).join(' · ')} · </span><span className="ce-saved" title={savedAt ? `Last saved at ${clockTime(savedAt)}` : 'Every change is saved by itself'}>{dirty || busy === 'change' || busy === 'captions' ? 'Saving' : <><Check size={12} />Saved</>}</span></span>}
       </div>
-      {picked.bench?.list.length > 1 && <div className="ce-benches" role="group" aria-label="Editors">{Object.keys(BENCHES).filter((id) => picked.bench.list.some((b) => b.id === id)).map((id) => { const [label, Icon] = BENCHES[id]; return <button key={id} title={label} aria-pressed={picked.bench.now === id} onClick={() => { setFraming(false); setPicked((p) => ({ ...p, bench: { ...p.bench, now: id } })); call('clipEditorBench', id); }}><Icon size={15} /><span>{label}</span></button>; })}</div>}
-      <label className="ce-shape" title="The shape of the video"><select aria-label="Shape" value={shape} disabled={!ready || !!busy || empty} onChange={(e) => pickShape(e.target.value)}><option value="vertical">9:16</option><option value="wide">16:9</option><option value="square">1:1</option></select><ChevronDown size={13} /></label>
+      {picked.bench?.list.length > 1 && <div className="ce-benches" role="group" aria-label="Editors">{Object.keys(BENCHES).filter((id) => picked.bench.list.some((b) => b.id === id)).map((id) => { const [label, Icon] = BENCHES[id]; return <button key={id} title={label} disabled={thinking} aria-pressed={picked.bench.now === id} onClick={() => { setFraming(false); setPicked((p) => ({ ...p, bench: { ...p.bench, now: id } })); call('clipEditorBench', id); }}><Icon size={15} /><span>{label}</span></button>; })}</div>}
+      <label className="ce-shape" title="The shape of the video"><select aria-label="Shape" value={shape} disabled={!ready || held || empty} onChange={(e) => pickShape(e.target.value)}><option value="vertical">9:16</option><option value="wide">16:9</option><option value="square">1:1</option></select><ChevronDown size={13} /></label>
       <button className="icon" aria-label={open ? 'Hide the side panel' : 'Show the side panel'} title={open ? 'Hide the side panel' : 'Show the side panel'} aria-pressed={open} onClick={() => showBeside(!open)}><PanelRight size={16} /></button>
-      <button className="icon" aria-label="Undo" title="Undo" disabled={!ready} onClick={() => arrow(false)}><Undo2 size={16} /></button>
-      <button className="icon" aria-label="Redo" title="Redo" disabled={!ready} onClick={() => arrow(true)}><Redo2 size={16} /></button>
-      {picked.bench?.more?.length > 0 && <label className="ce-more" title="More"><Ellipsis size={16} /><select aria-label="More" value="" onChange={(e) => { setFraming(false); call('clipEditorMore', Number(e.target.value)); }}><option value="" disabled hidden>More</option>{picked.bench.more.map((m, n) => <option key={m} value={n}>{MORE_NAMES[m] || m}</option>)}</select></label>}
-      {hasCapCut && <button className="ce-capcut" aria-label="Send to CapCut" title="Send to CapCut" disabled={!ready || empty || !!busy || !!thinking} onClick={() => startExport('capcut')}><ExternalLink size={15} /><span><span className="long">Send to </span>CapCut</span></button>}
-      <button className={`ce-export ${panel ? 'on' : 'primary ce-save'}`} disabled={!ready || empty || !!working} aria-expanded={panel} title={mineOut ? 'See how far it is' : 'Make the finished video'} onClick={() => { if (!panel && !mineOut) setExporting((x) => (x && x.id === project ? null : x)); setPanel(!panel); }}><Share size={15} /><span className="num">{mineOut ? exportWord(exporting) : 'Export'}</span></button>
+      <button className="icon ce-hold" aria-label="Undo" title="Undo" disabled={!ready || thinking} onClick={() => arrow(false)}><Undo2 size={16} /></button>
+      <button className="icon ce-hold" aria-label="Redo" title="Redo" disabled={!ready || thinking} onClick={() => arrow(true)}><Redo2 size={16} /></button>
+      {picked.bench?.more?.length > 0 && <label className="ce-more" title="More"><Ellipsis size={16} /><select aria-label="More" disabled={thinking} value="" onChange={(e) => { setFraming(false); call('clipEditorMore', Number(e.target.value)); }}><option value="" disabled hidden>More</option>{picked.bench.more.map((m, n) => <option key={m} value={n}>{MORE_NAMES[m] || m}</option>)}</select></label>}
+      {hasCapCut && <button className="ce-capcut" aria-label="Send to CapCut" title="Send to CapCut" disabled={!ready || empty || held} onClick={() => startExport('capcut')}><ExternalLink size={15} /><span><span className="long">Send to </span>CapCut</span></button>}
+      <button className={`ce-export ${panel ? 'on' : 'primary ce-save'}`} disabled={!ready || empty || !!working || (thinking && !mineOut)} aria-expanded={panel} title={mineOut ? 'See how far it is' : 'Make the finished video'} onClick={() => { if (!panel && !mineOut) setExporting((x) => (x && x.id === project ? null : x)); setPanel(!panel); }}><Share size={15} /><span className="num">{mineOut ? exportWord(exporting) : 'Export'}</span></button>
     </InBar>
 
-    <nav className="ce-grid" aria-label="Tools">{TOOLS.map(([id, label, Icon]) => <button key={id} disabled={!ready || !!busy || (empty && ['layout', 'captions'].includes(id))} aria-pressed={id === 'layout' ? framing : MORE[id] ? open && !panel && side === id  : picked.shelf === id && !(open && !panel && MORE[side])} onClick={() => pickTool(id)}><Icon size={18} />{label}</button>)}</nav>
+    <nav className="ce-grid" aria-label="Tools">{TOOLS.map(([id, label, Icon]) => <button key={id} disabled={!ready || held || (empty && ['layout', 'captions'].includes(id))} aria-pressed={id === 'layout' ? framing : MORE[id] ? open && !panel && side === id  : picked.shelf === id && !(open && !panel && MORE[side])} onClick={() => pickTool(id)}><Icon size={18} />{label}</button>)}</nav>
 
     <div className="ce-stage">
       {!open && note}
-      {ready && info.oldLook && <p className="ce-old">This project is from before they looked like their auto clip, so its captions and title can look different.<button className="tiny" disabled={!!busy} onClick={cardLook}>Use the auto clip's look</button></p>}
-      {ready && info.missing?.map((m) => <p key={m.name} className="ce-old" role="alert"><span>The video of “{m.title}” is missing.{m.file && ` It was at ${m.file}`}</span><button className="tiny" disabled={!!busy} onClick={() => findFile(m.name)}>Find file</button></p>)}
-      {empty && <p className="ce-old">Nothing in this project yet.<button className="tiny" disabled={!!busy} onClick={() => setAdding(true)}>Add from Library</button></p>}
-      <div className="ce-space" ref={space}>{!ready && <div className="ce-cover" role="status">{trouble ? <><h2>Couldn't open {called}</h2><p>{trouble}</p><div><button className="primary ce-save" onClick={() => setTries((n) => n + 1)}>Try again</button><button onClick={back}>Back to {home}</button></div></> : <h2>Opening {called}</h2>}</div>}{framing && info?.clips[0] && <LayoutStage clip={info.clips[0].id} busy={!!busy} follows={!!info.follows} onFollow={() => { setFraming(false); setShape('vertical'); change(info.follows ? 'Letting go of the person' : 'Finding the person', [{ type: 'follow', on: !info.follows }]); }} onClose={() => setFraming(false)} onUse={async (action, cam, login) => { if (cam && login) await call('shortCam', login, cam); setFraming(false); setShape('vertical'); change('Making it vertical', [action]); }} />}</div>
+      {ready && info.oldLook && <p className="ce-old">This project is from before they looked like their auto clip, so its captions and title can look different.<button className="tiny" disabled={held} onClick={cardLook}>Use the auto clip's look</button></p>}
+      {ready && info.missing?.map((m) => <p key={m.name} className="ce-old" role="alert"><span>The video of “{m.title}” is missing.{m.file && ` It was at ${m.file}`}</span><button className="tiny" disabled={held} onClick={() => findFile(m.name)}>Find file</button></p>)}
+      {empty && <p className="ce-old">Nothing in this project yet.<button className="tiny" disabled={held} onClick={() => setAdding(true)}>Add from Library</button></p>}
+      <div className="ce-space" ref={space}>{!ready && <div className="ce-cover" role="status">{trouble ? <><h2>Couldn't open {called}</h2><p>{trouble}</p><div><button className="primary ce-save" onClick={() => setTries((n) => n + 1)}>Try again</button><button onClick={back}>Back to {home}</button></div></> : <h2>Opening {called}</h2>}</div>}{framing && info?.clips[0] && <LayoutStage clip={info.clips[0].id} busy={held} follows={!!info.follows} onFollow={() => { setFraming(false); setShape('vertical'); change(info.follows ? 'Letting go of the person' : 'Finding the person', [{ type: 'follow', on: !info.follows }]); }} onClose={() => setFraming(false)} onUse={async (action, cam, login) => { if (cam && login) await call('shortCam', login, cam); setFraming(false); setShape('vertical'); change('Making it vertical', [action]); }} />}</div>
     </div>
 
     {open && <div className="ce-divide" role="separator" aria-orientation="vertical" aria-label="Panel width" aria-valuenow={wide} aria-valuemin={SIDE[0]} aria-valuemax={SIDE[1]} tabIndex={0} title="Drag to resize"
@@ -153,19 +156,19 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
     {open && <aside className="ce-chat">
       {panel && ready && <ExportPanel project={project} exporting={exporting} thinking={!!thinking || !!working} onStart={() => startExport()} onAgain={() => setExporting(null)} onCapCut={hasCapCut ? toCapCut : null} onClose={() => setPanel(false)} />}
       <div className="ce-tabs" role="tablist">{[...TABS, ...(MORE[side] ? [[side, MORE[side]]] : [])].map(([k, l]) => <button key={k} role="tab" aria-selected={side === k} onClick={() => setSide(k)}>{l}</button>)}</div>
-      {side === 'words' && ready && <Words project={project} version={version} busy={!!busy} change={change} quietAsked={quietAsked} />}
-      {side === 'memes' && ready && <Memes busy={!!busy} change={change} />}
+      {side === 'words' && ready && <Words project={project} version={version} busy={held} change={change} quietAsked={quietAsked} />}
+      {side === 'memes' && ready && <Memes busy={held} change={change} />}
       {side === 'clips' && <div className="ce-clips">
         <ul>{info?.clips.map((c, i) => <li key={`${c.id}-${i}`} title={c.title}><img src={`${base}/thumb/${c.id}`} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /><span>{c.title}</span><em>{time(c.duration)}</em></li>)}</ul>
-        <button disabled={!ready || !!busy} onClick={() => setAdding(true)}><Plus size={15} />Add from Library</button>
+        <button disabled={!ready || held} onClick={() => setAdding(true)}><Plus size={15} />Add from Library</button>
       </div>}
       {side === 'brand' && <div className="ce-clips">
         <p>Your logo, caption look and end card, put on with one press.</p>
-        {brands.map((b) => <button key={b.id} className="ce-brand" disabled={!ready || !!busy} aria-pressed={on?.id === b.id} onClick={() => (on?.id === b.id ? brand(null, 'Taking your brand off') : pickBrand(b.id))}><BadgeCheck size={16} /><span>{b.name}</span><em>{on?.id === b.id ? 'On' : 'Off'}</em></button>)}
-        {on?.stale && <button disabled={!ready || !!busy} onClick={() => brand(on.id, 'Updating to the latest brand')}>Update to latest brand</button>}
-        <button onClick={() => pickBrand('new')}>{brands.length ? 'Edit or add brands' : 'Make your first brand'}</button>
+        {brands.map((b) => <button key={b.id} className="ce-brand" disabled={!ready || held} aria-pressed={on?.id === b.id} onClick={() => (on?.id === b.id ? brand(null, 'Taking your brand off') : pickBrand(b.id))}><BadgeCheck size={16} /><span>{b.name}</span><em>{on?.id === b.id ? 'On' : 'Off'}</em></button>)}
+        {on?.stale && <button disabled={!ready || held} onClick={() => brand(on.id, 'Updating to the latest brand')}>Update to latest brand</button>}
+        <button disabled={thinking} onClick={() => pickBrand('new')}>{brands.length ? 'Edit or add brands' : 'Make your first brand'}</button>
       </div>}
-      {side === 'claude' && <Assistant project={project} say={say} chat={chat} setChat={(c) => { setChat(c); setThinking(false); }} ready={ready} empty={empty} busy={!!busy} picked={picked.refs} onStatus={setStatus} onChanged={() => { setThinking(false); load().catch(() => {}); }} />}
+      {side === 'claude' && <Assistant project={project} say={say} chat={chat} setChat={(c) => { setChat(c); setThinking(false); }} ready={ready} empty={empty} busy={!!busy} picked={picked.refs} onStatus={setStatus} onBusy={() => { setThinking(true); setFraming(false); }} onChanged={() => { setThinking(false); load().catch(() => {}); }} />}
       {open && note}
     </aside>}
 

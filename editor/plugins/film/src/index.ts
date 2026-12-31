@@ -42,6 +42,7 @@ export { useFilmProblem, useSettledProblem } from './player/use-settled-problem'
 export * from './lib/preview-prefs';
 export { changesPicture, colorFiles, isCoverPath } from './lib/picture-files';
 export { useAgentWorking } from './lib/agent-working';
+export { joinLive, livePlaying, onLive, playLive } from './lib/live-now';
 /* the film being changed: as the server last wrote it, with the person's edits, drawn before it is shown, and their steps */
 export { emptyFilm, PRESENT_WITHIN_MS, useFilm, type FilmState, type Step } from './lib/use-film';
 /* the project's timelines, as every editor of its page has them */

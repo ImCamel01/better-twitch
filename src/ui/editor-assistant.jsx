@@ -39,25 +39,28 @@ function Answer({ m, last, busy, onUndo, onPlan, onConnect }) {
   </div>;
 }
 
-export function Assistant({ project, say, chat, setChat, ready, empty, busy, picked, onStatus, onChanged }) {
+export function Assistant({ project, say, chat, setChat, ready, empty, busy, picked, onStatus, onChanged, onBusy }) {
   const { go, settings, setSettings } = useApp();
   const [text, setText] = useState(''), [files, setFiles] = useState([]), [turn, setTurn] = useState(null), [old, setOld] = useState(null), [left, setLeft] = useState(null);
   const end = useRef(), box = useRef(), here = useRef(project); here.current = project;
   const gpt = settings?.aiChat === 'gpt', [models, setModels] = useState([]);
   const refs = same(left, picked) ? [] : picked, working = !!turn, last = chat.findLastIndex((m) => m.changes && !m.undone);
 
-  useEffect(() => { setTurn(null); setFiles([]); setOld(null); if (ready) call('clipEditorChatNow', project).then((t) => { if (here.current === project) setTurn(t); }, () => {}); }, [project, ready]);
+  useEffect(() => { setTurn(null); setFiles([]); setOld(null); if (ready) call('clipEditorChatNow', project).then((t) => { if (here.current === project) { setTurn(t); if (t) onBusy(); } }, () => {}); }, [project, ready]);
   useEffect(() => { call('aiStatus', 'gpt').then((s) => (s?.ready ? call('aiModels', 'gpt') : [])).then((m) => setModels(m || []), () => {}); }, []);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [chat, turn]);
   useEffect(() => { const el = box.current; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(180, el.scrollHeight)}px`; } }, [text]);
-  useEvent('clip-editor', (d) => { if (d.turn && d.id === project) setTurn(d.turn); });
+  // An answer asked for before this page was left ends here too.
+  const sending = useRef(false);
+  useEvent('clip-editor', (d) => { if (d.id !== project) return; if (d.turn) setTurn(d.turn); else if (d.over && !sending.current) { setTurn(null); onChanged(); } });
 
   const send = async (words) => {
     const m = words.trim();
     if (!m || working || busy || !ready) return;
     const id = project, given = files, about = refs;
-    setText(''); setFiles([]); setOld(null); onStatus(null); setTurn({ asked: m, text: '', steps: [] });
+    setText(''); setFiles([]); setOld(null); onStatus(null); setTurn({ asked: m, text: '', steps: [] }); onBusy(); sending.current = true;
     try { const next = await call('clipEditorChat', id, m, { files: given, picked: about }); if (here.current === id) setChat(next); } catch (e) { if (here.current === id) { setText(m); setFiles(given); onStatus({ text: e.message, bad: true }); } }
+    sending.current = false;
     if (here.current === id) { setTurn(null); onChanged(); }
   };
   // The words a project was made from ("Or say what to make") are its first message. Once, also when this page is drawn again.

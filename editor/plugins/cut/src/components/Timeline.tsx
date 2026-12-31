@@ -4166,6 +4166,7 @@ export const Timeline = React.memo(function Timeline({
                 key={block.id}
                 /* data-* for automated UI checks: where a clip is drawn, whether a drag moved it */
                 data-block-id={block.id}
+                data-clip-id={block.clipId ?? block.id}
                 data-block-disabled={block.disabled ? '1' : undefined}
                 data-block-kind={block.kind}
                 data-block-title={block.title}

@@ -1188,3 +1188,20 @@ html .library-tab[data-library-tab^="cat:"], html .library-tabs:has([data-librar
   html [data-drawer-rail] > nav button { width: auto; white-space: nowrap; }
   html [data-drawer-rail] > :not(nav) { display: none; }
 }
+
+/* The assistant at work (plugins/film/src/lib/live-now.ts): what edits is put out of focus, the picture and the timeline stay clear. */
+[data-bt-live] [data-block]:not([data-block$="viewer"], [data-block$="timeline"]),
+[data-bt-live] [data-workspace-library],
+[data-bt-live] [data-timeline] > div:first-child,
+[data-bt-live] [data-lane-type],
+[data-bt-live] [data-viewer-pane] > div:first-child,
+[data-bt-live] [data-viewer-pane] > div:last-child { filter: blur(2.5px); opacity: .65; transition: filter .2s, opacity .2s; }
+[data-bt-live] body, [data-bt-live] body * { cursor: default !important; }
+.bt-live-pill { position: fixed; z-index: 2147483000; translate: -50% -50%; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; border: 1px solid var(--border); border-radius: 13px; background: var(--bg-raised); color: var(--text); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.bt-live-pill b { font-weight: 600; }
+.bt-live-pill em { font-style: normal; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.bt-live-pill.done i { display: none; }
+.bt-live-pill em:empty { display: none; }
+.bt-live-pill i { width: 11px; height: 11px; border: 2px solid var(--border); border-top-color: var(--text); border-radius: 50%; animation: bt-live-turn .8s linear infinite; }
+@keyframes bt-live-turn { to { rotate: 1turn; } }
+@media (prefers-reduced-motion: reduce) { .bt-live-pill i { animation: none; } }

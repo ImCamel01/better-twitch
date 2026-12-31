@@ -7,6 +7,7 @@ module.exports = [
   // The last brand put on an edit. Picked in the Editor.
   { id: 'editorBrand', section: 'Editor', name: 'Brand', type: 'text', default: '', max: 60, when: () => false },
   { id: 'editorChatApply', section: 'Editor', name: 'Chat edits without asking first', type: 'choice', default: 'small', options: [['small', 'Simple ones'], ['all', 'Everything'], ['none', 'Nothing']], words: 'ai assistant claude apply confirm' },
+  { id: 'editorLive', section: 'Editor', name: 'Show the assistant editing step by step', help: 'Its cuts, captions and sounds land on the timeline one by one. Off shows them all at once.', type: 'switch', default: true, words: 'ai live playback animation timeline watch claude gpt agent' },
   { id: 'editorCaptionSize', section: 'Editor', name: 'Caption size', type: 'choice', default: 'large', options: [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], words: 'captions subtitles big text' },
   { id: 'editorCaptionLight', section: 'Editor', name: 'Light up each word as it is said', type: 'switch', default: true, words: 'captions karaoke word by word highlight' },
   { id: 'editorSize', section: 'Editor', name: 'Size of saved edits', type: 'choice', default: 'source', options: [['source', 'Same as the first clip'], ['1080', '1080p'], ['720', '720p']], words: 'resolution export' },

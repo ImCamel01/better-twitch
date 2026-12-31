@@ -143,3 +143,7 @@
 /* A small window keeps room for the name and "Exporting 43%". */
 @media (max-width: 1240px) { .titlebar :is(.ce-shape, #bar-page > button) .long { display: none; } }
 @media (max-width: 1160px) { .titlebar button.ce-back:not(.plain) { font-size: 0; gap: 0; } }
+
+/* While the assistant edits, what edits by hand is out of focus and off. Its own panel, with Stop, and the way out stay. */
+.ce-grid, .ce-shape, .ce-benches, .ce-more, .ce-hold, .ce-capcut, .ce-title input, .ce-script, .ce-memes, .ce-clips { transition: filter .2s, opacity .2s; }
+[data-held] :is(.ce-grid, .ce-shape, .ce-benches, .ce-more, .ce-hold, .ce-capcut, .ce-title input, .ce-script, .ce-memes, .ce-clips) { filter: blur(2.5px); opacity: .65; pointer-events: none; }

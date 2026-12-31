@@ -56,7 +56,13 @@ export type Step = { undo: Op[]; redo: Op[]; label?: string; at: number; outside
  * (its revision); one Studio refuses as what it changes was changed since (409: an agent wrote it) says
  * `changedMeanwhile`, the film as it is then shown.
  */
-export function useFilm(projectId: string, initial: FilmState | null, onChange: (value: Film, kind: 'edit' | 'server', head?: string, presented?: boolean) => void, onRead: (latest: ProjectFilm) => void, { presentOnDraw = false, editUnavailable = 'film.html cannot be read right now.', changedMeanwhile = 'What this edit changes was changed in film.html meanwhile: try again.', noFilmYet = () => false }: { presentOnDraw?: boolean; editUnavailable?: string; changedMeanwhile?: string; noFilmYet?: () => boolean } = {}) {
+export function useFilm(projectId: string, initial: FilmState | null, onChange: (value: Film, kind: 'edit' | 'server', head?: string, presented?: boolean) => void, onRead: (latest: ProjectFilm) => void, { presentOnDraw = false, editUnavailable = 'film.html cannot be read right now.', changedMeanwhile = 'What this edit changes was changed in film.html meanwhile: try again.', noFilmYet = () => false, playOut }: { presentOnDraw?: boolean; editUnavailable?: string; changedMeanwhile?: string; noFilmYet?: () => boolean; playOut?: (before: Film, after: Film, show: (film: Film, picture: boolean) => void, gone: () => boolean) => Promise<void> } = {}) {
+  const play = useRef(playOut);
+  play.current = playOut;
+  /** what asks whether the folder's film is another one, and whether every change heard of is shown */
+  const folder = useRef<{ check: () => void; caughtUp: () => boolean }>({ check: () => {}, caughtUp: () => true });
+  const left = useRef(false);
+  useEffect(() => { left.current = false; return () => { left.current = true; }; }, [projectId]);
   const noneYet = useRef(noFilmYet);
   noneYet.current = noFilmYet;
   const [state, setState] = useState<FilmState | null>(presentOnDraw ? null : initial);
@@ -170,6 +176,16 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     if (!force && latest.rev === candidateRef.current?.rev) return 'current';
     if (brokenRev.current) { brokenRev.current = null; setBroken(null); setError(null); }
     const next = { value: latest.value, rev: latest.rev };
+    /* the assistant's write, played on the timeline before it is shown as it is (live-now.ts) */
+    if (presentOnDraw && !recover && play.current && ref.current && !pending.current) {
+      if (candidateRef.current) prepare(null);
+      await play.current(ref.current.value, next.value, (value, picture) => {
+        ref.current = { value, rev: ref.current!.rev };
+        setState(ref.current);
+        if (picture) changed.current(value, 'edit');
+      }, () => left.current || pending.current > 0);
+      if (left.current || pending.current) return 'stale';
+    }
     if (presentOnDraw && !recover) {
       prepare({ ...next, head: filmHead(latest.text), before: ref.current });
       return 'current';
@@ -224,6 +240,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       void sync();
     };
     requestLatest.current = () => request(undefined, true);
+    folder.current = { check: () => request(), caughtUp: () => !reading && !wanted && !retry };
     const stop = projectEvents(projectId, (event) => {
       const film = event.type === 'followed' && (event.file == null || event.file === FILM);
       /* gone once it was there: waited for (one never there is none yet: noFilmYet) */
@@ -422,7 +439,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const forget = useCallback(() => setSteps(() => ({ done: [], undone: [] })), [setSteps]);
 
   return {
-    film: state?.value ?? null, writing: pending.current > 0, rev: state?.rev ?? null, candidate, present, showUndrawn, refresh, savedRevision, error, broken, edit, record, hold, commitOutside, undo, redo, last, rollbackTo, forget, steps,
+    film: state?.value ?? null, writing: pending.current > 0, rev: state?.rev ?? null, candidate, present, showUndrawn, refresh, folder, savedRevision, error, broken, edit, record, hold, commitOutside, undo, redo, last, rollbackTo, forget, steps,
     canUndo: steps.done.length > 0, canRedo: steps.undone.length > 0, settled: () => queue.current,
   };
 }
