@@ -1,6 +1,6 @@
 // Everything about cutting, beside the video: one-press clips, marking a cut by hand, the details of the cut being trimmed, and every cut from this stream.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Camera, Clapperboard, ExternalLink, ListPlus, RotateCcw, Scissors, Smartphone, Trash2, X } from 'lucide-react';
+import { ArrowRightFromLine, ArrowRightToLine, Bookmark, Camera, Clapperboard, ExternalLink, ListPlus, RotateCcw, Scissors, Smartphone, Trash2, X } from 'lucide-react';
 import { STATUS } from '../main/library-query.js';
 import { call, time, useApp, useEvent, useStored } from './lib.jsx';
 import { Key } from './keys.jsx';
@@ -23,16 +23,16 @@ export const sameMoment = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]) 
 function Quick({ marking, now, onClipLast, onSaveLast, onIn, onOut, onUnmark, onReplay, onMark, onStill, ready, live }) {
   const { settings } = useApp();
   return <>
-    <button className="primary grand" disabled={!ready} onClick={onClipLast} data-tour="clip"><Scissors size={17} />Clip last {secs(settings.quickSeconds)} and trim<Key id="clip" /></button>
-    <section data-tour="lengths"><h3>Save it in one press{live ? ', stay live' : ''}</h3>
-      <div className="lengths">{settings.clipLengths.slice(0, 6).map((n, i) => <button key={i} disabled={!ready} onClick={() => onSaveLast(n)} title={`Save the last ${n} seconds`}><b>Last {secs(n)}</b><Key id={`len${i}`} /></button>)}</div></section>
-    <section data-tour="hand"><h3>{marking == null ? 'Pick the start and end yourself' : 'Your cut is running'}</h3>
-      {marking == null ? <div className="pair"><button disabled={!ready} onClick={onIn}>Start cut here<Key id="in" /></button><button disabled={!ready} onClick={onOut}>End cut here<Key id="out" /></button></div>
+    <button className="primary grand" disabled={!ready} onClick={onClipLast} data-tour="clip"><Scissors size={17} />Clip last {settings.quickSeconds < 60 ? `${settings.quickSeconds} seconds` : secs(settings.quickSeconds)}<Key id="clip" /></button>{settings.showHints && <p className="dim under">Opens trim, so you can fix the start and end.</p>}
+    <section data-tour="lengths"><h3>Save without trimming</h3>
+      <div className="lengths">{settings.clipLengths.slice(0, 6).map((n, i) => <button key={i} disabled={!ready} onClick={() => onSaveLast(n)} title={`Save the last ${n} seconds`}><b>{secs(n)}</b><Key id={`len${i}`} /></button>)}</div></section>
+    <section data-tour="hand"><h3>{marking == null ? 'Pick it yourself' : 'Your cut is running'}</h3>
+      {marking == null ? <div className="pair"><button disabled={!ready} onClick={onIn}><ArrowRightFromLine size={15} />Start here<Key id="in" /></button><button disabled={!ready} onClick={onOut}><ArrowRightToLine size={15} />End here<Key id="out" /></button></div>
         : <div className="pair running"><span className="num">{time(Math.max(0, now - marking) / 1000)}</span><button className="primary" onClick={onOut}>End cut here<Key id="out" /></button><button className="icon ghost" onClick={onUnmark} aria-label="Forget this start" title="Forget this start"><X size={16} /></button></div>}</section>
-    <section data-tour="trio"><h3>More tools</h3><div className="trio">
-      <button disabled={!ready} onClick={onReplay} title={`Watch the last ${settings.replaySeconds} seconds again${live ? ' while the stream carries on' : ''}`}><RotateCcw size={17} />Instant replay<Key id="replay" /></button>
-      <button disabled={!ready} onClick={onMark} title="Drops a mark to come back to"><Bookmark size={17} />Mark moment<Key id="mark" /></button>
-      <button disabled={!ready} onClick={onStill} title="Saves the frame on screen as a picture, for thumbnails"><Camera size={17} />Save picture<Key id="still" /></button>
+    <section data-tour="trio"><div className="trio">
+      <button disabled={!ready} onClick={onReplay} title={`Watch the last ${settings.replaySeconds} seconds again${live ? ' while the stream carries on' : ''}`}><RotateCcw size={16} />Instant replay<Key id="replay" /></button>
+      <button disabled={!ready} onClick={onMark} title="Drops a mark to come back to"><Bookmark size={16} />Mark this moment<Key id="mark" /></button>
+      <button disabled={!ready} onClick={onStill} title="Saves the frame on screen as a picture, for thumbnails"><Camera size={16} />Save a picture<Key id="still" /></button>
     </div></section>
   </>;
 }
@@ -68,7 +68,7 @@ function Details({ range, cut, setCut, label, repeat, onNudge, onLength, onSave,
     <div className="saves"><button className="primary grand" onClick={() => onSave()}><Scissors size={17} />{cut.recut ? 'Save over the old clip' : 'Save clip'}<Key id="save" /></button></div>
     <h3>Or save it and carry on</h3>
     <div className="also">
-      {hasCapCut && <button onClick={() => onSave('capcut')}><Clapperboard size={16} />Save and open in CapCut<Key id="capcut" /></button>}
+      {hasCapCut && <button onClick={() => onSave('capcut')}><ExternalLink size={16} />Save and open in CapCut<Key id="capcut" /></button>}
       <button onClick={() => onSave('vertical')}><Smartphone size={16} />Save and make it vertical<Key id="vertical" /></button>
       {!cut.recut && <button onClick={onQueue}><ListPlus size={16} />Keep it for later<Key id="queue" /></button>}
     </div>
@@ -112,6 +112,7 @@ function Cuts({ saved, drafts, saving, frames, label, bounds, onEdit, onDrop, on
           {sure === c.id ? <p>Move it to the trash?<button className="danger" onClick={() => { setSure(null); call('clipDelete', [c.id]).catch((e) => toast({ text: e.message, bad: true })); }}>Delete</button><button onClick={() => setSure(null)}>Keep</button></p>
             : <p>{c.start_ms != null && c.start_ms + c.duration * 1000 > (bounds?.[0] ?? Infinity) && <button onClick={() => onRecut(c)} title="Change where it starts and ends, or make it longer">Trim</button>}
               {hasCapCut && <button onClick={() => capcut(c.id)} title="Makes a CapCut project with this clip">CapCut</button>}
+              <button onClick={() => go({ view: 'editor', clips: [c.id] })}>Edit</button>
               <button onClick={() => go({ view: 'short', clip: c.id })} title="For TikTok, Reels and Shorts">Make vertical</button>
               <button className="icon" onClick={() => go({ view: 'library', clip: c.id })} aria-label="Open in the library" title="Open in the library"><ExternalLink size={13} /></button>
               <button className="icon" onClick={() => setSure(c.id)} aria-label="Delete" title="Delete"><Trash2 size={13} /></button></p>}</div></li>)}

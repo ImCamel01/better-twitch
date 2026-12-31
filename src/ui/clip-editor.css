@@ -1,0 +1,145 @@
+/* An open project: rounded panels on the ground, the tools down the left, the assistant on the right. Gold marks the cut only. */
+.clip-editor { --gold: var(--trim); display: grid; grid-template-columns: 70px minmax(0, 1fr) 6px var(--side, 340px); grid-template-rows: minmax(0, 1fr); height: 100%; padding: 0 8px 8px; background: #111113; }
+.clip-editor.alone { grid-template-columns: 70px minmax(0, 1fr); }
+.clip-editor button { border: 0; border-radius: 8px; background: var(--raise); color: inherit; font: inherit; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; min-height: 34px; }
+.clip-editor button, .clip-editor select { box-shadow: none; }
+.clip-editor button:hover:not(:disabled) { background: var(--up, #3a3a40); }
+.clip-editor button:disabled { opacity: .45; }
+.clip-editor input, .clip-editor select { background: var(--ground); border: 1px solid var(--line); border-radius: 8px; color: inherit; font: inherit; }
+
+.ce-title { padding-right: 8px; flex: 1 1 0; min-width: 150px; display: flex; align-items: center; gap: 8px; }
+.titlebar .ce-title input { flex: 0 1 auto; field-sizing: content; min-width: 60px !important; max-width: 100%; min-height: 26px !important; padding: 0 7px !important; border-color: transparent !important; border-radius: 6px !important; background: none !important; font-weight: 600; text-overflow: ellipsis; } .titlebar .ce-title input:is(:hover, :focus) { border-color: var(--line) !important; background: var(--ground) !important; }
+.ce-title > span { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ce-chat, .ce-stage { min-width: 0; min-height: 0; border-radius: 11px; background: var(--sheet, var(--panel)); }
+.ce-grid { display: flex; flex-direction: column; gap: 1px; margin-right: 6px; padding: 6px 4px; border-radius: 11px; background: var(--sheet, var(--panel)); overflow-y: auto; scrollbar-width: none; }
+.clip-editor .ce-grid button { display: grid; justify-items: center; gap: 3px; flex: 1 0 44px; max-height: 58px; min-height: 0; align-content: center; padding: 0; border-radius: 8px; background: none; color: var(--dim); font-size: 11px; line-height: 1.2; font-weight: 540; }
+.clip-editor .ce-grid button:hover:not(:disabled) { color: var(--text); background: var(--raise); }
+.clip-editor .ce-grid button[aria-pressed="true"] { background: var(--up, var(--raise)); color: var(--text); }
+.titlebar .ce-benches { display: flex; gap: 2px; margin: 0 auto; }
+.titlebar .ce-benches button[aria-pressed="true"]:not(.plain) { background: var(--raise); color: var(--text); }
+.titlebar .ce-more { position: relative; display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 8px; color: var(--dim); } .titlebar .ce-more:hover { background: var(--glow, var(--raise)); color: var(--text); } .titlebar .ce-more select { position: absolute; inset: 0; opacity: 0; min-height: 0; padding: 0; -webkit-app-region: no-drag; } .titlebar .ce-more:has(:focus-visible) { outline: 2px solid var(--text); }
+.titlebar .ce-shape { position: relative; display: flex; align-items: center; color: var(--dim); } .titlebar .ce-shape select { appearance: none; min-height: 28px; padding: 0 24px 0 9px; background: none; border: 0; border-radius: 7px; font-weight: 550; -webkit-app-region: no-drag; } .titlebar .ce-shape select:hover { background: var(--raise); } .titlebar .ce-shape svg { position: absolute; right: 7px; pointer-events: none; }
+.titlebar button.ce-save.primary:not(.plain), .titlebar button.ce-save.primary:not(.plain):hover:not(:disabled) { background: var(--text); color: #161618; }
+@media (max-width: 1500px) { .titlebar .ce-benches button:not([aria-pressed="true"]) span { display: none; } }
+.ce-divide { position: relative; cursor: col-resize; outline: 0; touch-action: none; }
+.ce-divide::after { content: ''; position: absolute; inset: 0 3px; border-radius: 2px; } .ce-divide:is(:hover, :active, :focus-visible)::after { background: var(--line); }
+.ce-clips { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: grid; align-content: start; gap: 10px; }
+.ce-clips ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ce-clips li { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 9px; padding: 6px; border-radius: 8px; background: var(--ground); }
+.ce-clips li img { grid-row: span 2; width: 56px; height: 32px; object-fit: cover; border-radius: 6px; }
+.ce-clips li span { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ce-clips li em { font-style: normal; font-size: 11px; color: var(--dim); }
+
+.ce-stage { background: #111113; display: flex; flex-direction: column; overflow: hidden; }
+.ce-layouts { display: grid; gap: 6px; }
+.ce-status { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-height: 28px; margin: 0; padding: 0 6px; font-size: 12.5px; line-height: 1.25; color: var(--dim); }
+.ce-status.bad { color: #ff8a7a; }
+.clip-editor .ce-status button { min-height: 24px; padding: 1px 9px; font-size: 12px; border-radius: 8px; }
+.ce-space { flex: 1; min-height: 0; }
+
+.ce-chat { display: flex; flex-direction: column; overflow: hidden; }
+.ce-hint { color: var(--dim); }
+.ce-card { justify-self: stretch; display: grid; gap: 7px; justify-items: start; padding: 11px 12px; border-radius: 10px; background: rgb(0 0 0 / .24); }
+.ce-card strong { font-size: 12px; font-weight: 550; color: var(--dim); }
+.ce-card ul { margin: 0; padding-left: 16px; }
+.ce-card em { color: var(--dim); }
+.ce-card-buttons { display: flex; gap: 8px; } .ce-layout .ce-card-buttons { flex-wrap: wrap; align-items: center; } .ce-layout .ce-card-buttons .ce-hint { margin: 0; font-size: 12.5px; }
+
+/* the assistant */
+.as { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13.5px; line-height: 1.45; }
+.as-top { display: flex; justify-content: space-between; padding: 6px 8px 0; } .clip-editor .as-top button { min-height: 28px; padding: 0 8px; font-size: 12.5px; background: none; color: var(--dim); } .clip-editor .as-top button:hover:not(:disabled) { background: var(--raise); color: var(--text); }
+.as-old { margin: 4px 8px 0; max-height: 240px; flex: none; overflow-y: auto; border-radius: 10px; background: var(--raise); padding: 4px; } .as-old p { padding: 8px 10px; color: var(--dim); }
+.clip-editor .as-old button { width: 100%; justify-content: space-between; background: none; font-weight: 500; } .as-old span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .as-old em { flex: none; font-style: normal; font-size: 12px; color: var(--dim); } .clip-editor .as-old button:hover { background: var(--up, #3a3a40); }
+.as-talk { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 13px; padding: 14px 15px; user-select: text; } .as-talk p { margin: 0; overflow-wrap: anywhere; } .as-talk > :first-child { margin-top: 0; }
+.as-hello { margin-top: auto !important; display: grid; gap: 4px; } .as-hello p { color: var(--dim); margin-bottom: 8px !important; }
+.clip-editor .as-hello button { justify-content: flex-start; background: none; min-height: 32px; margin: 0 -10px; padding: 0 10px; font-weight: 520; } .clip-editor .as-hello button:hover:not(:disabled) { background: var(--raise); }
+.as-you { align-self: flex-end; max-width: 88%; padding: 9px 13px; border-radius: 13px 13px 4px 13px; background: var(--up, #3a3a40); white-space: pre-wrap; }
+.as-answer { display: grid; gap: 10px; justify-items: start; } .as-answer > * { max-width: 100%; } .as-answer.bad > p { color: #ff9c88; } .as-answer strong { font-weight: 640; }
+.as-answer > ul:not(.as-steps) { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.as-steps { list-style: none; margin: 0; padding: 1px 0 1px 12px; border-left: 2px solid var(--line); display: grid; gap: 7px; } .as-steps li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; } .as-steps svg { margin-top: 2.5px; color: #7fd49b; } .as-steps .failed { color: var(--dim); } .as-steps .failed svg { color: var(--dim); }
+.as-spin { width: 12px; height: 12px; margin: 4px 1px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--text); animation: as-turn .8s linear infinite; } @keyframes as-turn { to { rotate: 1turn; } }
+.as-think { color: var(--dim); animation: as-wait 1.4s ease-in-out infinite; } @keyframes as-wait { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .as-spin, .as-think { animation: none; } }
+.as-row { display: flex; align-items: center; gap: 4px; } .clip-editor .as-row button { min-height: 29px; font-size: 12.5px; } .clip-editor .as-row button.quiet { background: none; } .clip-editor .as-row button.quiet:hover { background: var(--raise); } .as-row em { font-style: normal; color: var(--dim); padding-right: 8px; }
+.clip-editor .as-white { background: var(--text); color: #161618; } .clip-editor .as-white:hover:not(:disabled) { background: #fff; }
+.as-ask { margin: 10px; padding: 11px; border-radius: 13px; background: rgb(0 0 0 / .28); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .11); display: grid; gap: 9px; } .as-ask:focus-within { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); }
+.as-ask textarea { min-height: 22px; padding: 0 2px; border: 0; background: none; resize: none; outline: 0; font: inherit; color: inherit; line-height: 1.5; }
+.as-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; } .as-pills span { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 26px; padding: 0 9px; border-radius: 7px; background: var(--raise); font-size: 12.5px; } .as-pills b { font-weight: 540; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .as-pills svg { flex: none; } .clip-editor .as-pills button { min-height: 22px; width: 22px; padding: 0; background: none; color: var(--dim); }
+.as-bar { display: flex; align-items: center; gap: 2px; margin: 0 -3px -3px -5px; } .as-bar .sp { flex: 1; } .clip-editor .as-bar button { width: 30px; min-height: 30px; padding: 0; background: none; color: var(--dim); } .clip-editor .as-bar button:hover:not(:disabled) { background: var(--raise); color: var(--text); }
+.as-model { position: relative; display: flex; align-items: center; min-width: 0; } .clip-editor .as-model select { appearance: none; min-height: 28px; max-width: 170px; padding: 0 24px 0 8px; border: 0; background: none; font-weight: 550; text-overflow: ellipsis; } .clip-editor .as-model select:hover { background: var(--raise); } .as-model svg { position: absolute; right: 7px; color: var(--dim); pointer-events: none; }
+.clip-editor .as-bar button.as-go, .clip-editor .as-bar button.as-go:hover:not(:disabled) { border-radius: 50%; background: var(--text); color: #161618; }
+.ce-chat > .ce-status { flex: none; justify-content: flex-start; padding: 0 15px 10px; } .ce-chat > .ce-status:not(:has(*)):empty, .ce-stage > .ce-status:empty { display: none; }
+.ce-stage > .ce-status { flex: none; justify-content: flex-start; padding: 0 12px; }
+
+@media (max-width: 1300px) { .clip-editor:not(.alone) { grid-template-columns: 64px minmax(0, 1fr) 6px min(var(--side, 340px), 290px); } }
+@media (max-width: 1700px) { .ce-title .ce-about { display: none; } .ce-title > span { flex: none; } }
+@media (max-width: 1240px) { .ce-title > span, .titlebar .ce-capcut span { display: none; } .ce-title { min-width: 80px; } }
+
+.ce-tabs { display: flex; gap: 16px; padding: 0 15px; border-bottom: 1px solid var(--line); flex: none; }
+.clip-editor .ce-tabs button { background: none; min-height: 38px; padding: 0; color: var(--dim); font-weight: 560; } .clip-editor .ce-tabs button:is(:hover, [aria-selected="true"]):not(:disabled) { background: none; color: var(--text); }
+.clip-editor .ce-brand { justify-content: flex-start; } .ce-brand em { margin-left: auto; font-style: normal; color: var(--dim); }
+.ce-words { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; outline: 0; }
+.ce-words-bar { display: flex; gap: 6px; } .clip-editor .ce-words-bar button { flex: 1; font-size: 12.5px; padding: 6px 8px; }
+.ce-words .ce-card { max-height: 40%; overflow-y: auto; }
+.ce-words label { display: flex; align-items: center; gap: 8px; font-size: 13px; } .ce-words label span { color: var(--dim); }
+.ce-words > .ce-hint { margin: 0; font-size: 12px; }
+.ce-script { flex: 1; overflow-y: auto; font-size: 14px; line-height: 1.9; }
+.ce-script p { margin: 0 0 8px; }
+.ce-script span { border-radius: 5px; padding: 2px 1px; cursor: pointer; user-select: none; }
+.ce-script span:hover { background: var(--raise); }
+.ce-script span[aria-pressed="true"] { background: var(--gold); color: #241c00; }
+.ce-script input { width: 90px; padding: 0 4px; }
+.clip-editor .ce-script button.ce-time { border: 0; background: transparent; min-height: 0; padding: 0; margin-right: 7px; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+
+.ce-space { position: relative; }
+.clip-editor .ce-layout.shorts { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 0 14px 6px; overflow-y: auto; }
+.ce-layout-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.clip-editor .ce-layout-kinds button { background: none; color: var(--dim); } .clip-editor .ce-layout-kinds button[aria-pressed="true"] { background: var(--raise); color: var(--text); }
+.ce-follow { display: inline-flex; align-items: center; gap: 6px; } .clip-editor .ce-follow[aria-pressed="true"] { background: var(--raise); color: var(--gold, var(--accent)); }
+.ce-layout-views { flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 14px; }
+.ce-layout-source { flex: 1; min-width: 0; }
+.clip-editor .shorts .source, .clip-editor .ce-layout-source .source { max-height: none; }
+.ce-layout-views canvas { height: min(100%, 520px); aspect-ratio: 9 / 16; border-radius: 12px; border: 1px solid var(--line); }
+.clip-editor .ce-layout .source .crop, .clip-editor .ce-layout .source .cam { min-height: 0; }
+.clip-editor .ed-pick .ed-choice { display: grid; justify-content: stretch; align-content: start; justify-items: stretch; gap: 3px; padding: 6px 6px 10px; }
+
+/* The Memes panel: quiet rows, one press each. */
+.ce-memes { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: grid; align-content: start; gap: 6px; }
+.ce-memes h3 { margin: 8px 10px 2px; font-size: 12px; font-weight: 550; color: var(--dim); } .ce-memes h3:first-child { margin-top: 0; }
+.ce-memes-list { display: grid; gap: 2px; }
+.clip-editor .ce-memes-list button { justify-content: flex-start; gap: 12px; padding: 7px 10px; background: none; text-align: left; white-space: normal; } .clip-editor .ce-memes-list button:hover:not(:disabled) { background: var(--raise); }
+.ce-memes-list svg { flex: none; color: var(--dim); } .ce-memes-list button:hover:not(:disabled) svg { color: var(--text); }
+.ce-memes-list span { display: grid; line-height: 1.35; } .ce-memes-list strong { font-size: 13px; font-weight: 550; } .ce-memes-list em { font-style: normal; font-weight: 400; font-size: 12px; color: var(--dim); }
+.ce-brand { display: flex; gap: 2px; }
+.clip-editor .ce-brand button { min-width: 0; max-width: 190px; justify-content: flex-start; } .ce-brand button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ce-brand button em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--dim); }
+.ce-brand button[aria-pressed="true"] svg, .ce-brand button[aria-pressed="true"] em { color: var(--gold); }
+.clip-editor .ce-brand select { width: 24px; padding: 0 2px; border: 0; background: none; color: var(--dim); }
+
+/* While an edit is on its way, or when it couldn't be opened. */
+.ce-cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
+.ce-cover h2 { margin: 0; font-size: 17px; max-width: 46ch; text-wrap: balance; } .ce-cover p { margin: 0; color: var(--dim); max-width: 52ch; }
+.ce-cover div { display: flex; gap: 8px; margin-top: 4px; }
+.ce-old { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; padding: 0 14px 8px; font-size: 12.5px; color: var(--dim); }
+.clip-editor .ce-old button { min-height: 24px; padding: 1px 9px; font-size: 12px; }
+
+.ce-saved { display: inline-flex; align-items: center; gap: 4px; vertical-align: bottom; }
+
+/* Export: what you get, how far it is, and the finished video. Lies over the right panel, so the picture stays in view. */
+.ce-chat { position: relative; }
+.ce-out { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; background: var(--panel); outline: 0; }
+.ce-out > header { display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 16px; } .ce-out > header h2 { flex: 1; font-size: 15px; } .clip-editor .ce-out > header button { width: 32px; padding: 0; background: none; color: var(--dim); }
+.ce-out-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 16px 16px; }
+.ce-out strong.out-name { font-size: 14px; overflow-wrap: anywhere; } .ce-out p { margin: 0; font-size: 13px; color: var(--dim); }
+.ce-out label { display: grid; gap: 5px; font-size: 12.5px; color: var(--dim); } .clip-editor .ce-out select { width: 100%; min-height: 36px; padding: 0 10px; font-size: 13.5px; color: var(--text); }
+.ce-out .out-where { display: grid; gap: 3px; font-size: 12.5px; color: var(--dim); } .ce-out .out-where span { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.clip-editor .ce-out .out-go { width: 100%; min-height: 40px; background: var(--text); color: #161618; font-weight: 650; } .clip-editor .ce-out .out-go:hover:not(:disabled) { background: #fff; }
+.ce-out .out-last { display: grid; gap: 8px; justify-items: start; padding-top: 14px; border-top: 1px solid var(--line); }
+.ce-out .out-far { font-size: 30px; font-weight: 650; line-height: 1; color: var(--text); } .ce-out progress { margin: 0; background: #2b3140; } .ce-out progress::-webkit-progress-bar { background: #2b3140; } .ce-out progress::-webkit-progress-value { background: var(--gold); }
+.ce-out video { display: block; align-self: center; max-width: 100%; max-height: min(46vh, 440px); border-radius: 8px; background: #000; }
+.ce-out .out-also { display: flex; flex-wrap: wrap; gap: 8px; } .clip-editor .ce-out .out-also button { flex: 1 1 auto; font-size: 13px; }
+.ce-out .bad { color: #ff8a7a; }
+.clip-editor .ce-out button.place { justify-content: flex-start; min-height: 26px; padding: 3px 0; background: none; color: var(--dim); font-weight: 400; } .clip-editor .ce-out button.place:hover { color: var(--text); }
+/* A small window keeps room for the name and "Exporting 43%". */
+@media (max-width: 1240px) { .titlebar :is(.ce-shape, #bar-page > button) .long { display: none; } }
+@media (max-width: 1160px) { .titlebar button.ce-back:not(.plain) { font-size: 0; gap: 0; } }

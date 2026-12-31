@@ -129,9 +129,9 @@ class Twitch {
     const out = new Map();
     for (let i = 0, after = null; i < pages; i++) {
       const d = await this.query(`query($v: ID!, $a: Cursor) { video(id: $v) { clips(first: 100, after: $a) { edges { cursor node {
-        slug title viewCount durationSeconds videoOffsetSeconds curator { displayName } } } pageInfo { hasNextPage } } } }`, { v: video, a: after });
+        slug title viewCount durationSeconds videoOffsetSeconds thumbnailURL curator { displayName } } } pageInfo { hasNextPage } } } }`, { v: video, a: after });
       const c = d.video?.clips, edges = c?.edges || [];
-      for (const { node: n } of edges) if (n?.videoOffsetSeconds != null) out.set(n.slug, { title: n.title, views: n.viewCount, duration: n.durationSeconds, offset: n.videoOffsetSeconds, by: n.curator?.displayName || '', url: `https://clips.twitch.tv/${n.slug}` });
+      for (const { node: n } of edges) if (n?.videoOffsetSeconds != null) out.set(n.slug, { title: n.title, views: n.viewCount, duration: n.durationSeconds, offset: n.videoOffsetSeconds, preview: n.thumbnailURL, by: n.curator?.displayName || '', url: `https://clips.twitch.tv/${n.slug}` });
       if (!c?.pageInfo?.hasNextPage || !edges.at(-1)?.cursor) break;
       after = edges.at(-1).cursor;
     }

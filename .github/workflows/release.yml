@@ -13,14 +13,14 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            app: release/win-unpacked/Better Twitch.exe
-            file: release/BetterTwitch-Windows.exe
+            app: release/win-unpacked/Harvest.exe
+            file: release/Harvest-Windows.exe
           - os: macos-latest
-            app: release/mac-arm64/Better Twitch.app/Contents/MacOS/Better Twitch
-            file: release/BetterTwitch-Mac-arm64.dmg
+            app: release/mac-arm64/Harvest.app/Contents/MacOS/Harvest
+            file: release/Harvest-Mac-arm64.dmg
           - os: macos-15-intel
-            app: release/mac/Better Twitch.app/Contents/MacOS/Better Twitch
-            file: release/BetterTwitch-Mac-x64.dmg
+            app: release/mac/Harvest.app/Contents/MacOS/Harvest
+            file: release/Harvest-Mac-x64.dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,7 @@ jobs:
           if-no-files-found: error
   release:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -59,9 +60,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Copies from when the app was called Better Twitch open their download by its old file name.
+          for f in out/Harvest-*.dmg out/Harvest-*.exe; do cp "$f" "${f/Harvest-/BetterTwitch-}"; done
           tag="v$(node -p "require('./package.json').version")"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" out/* --clobber
           else
-            gh release create "$tag" out/* --target "$GITHUB_SHA" --title "Better Twitch ${tag#v}" --notes "Pick your file in the README. Nothing else to install."
+            gh release create "$tag" out/* --target "$GITHUB_SHA" --title "Harvest ${tag#v}" --notes "Pick your file in the README. Nothing else to install."
           fi

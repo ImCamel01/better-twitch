@@ -1,7 +1,7 @@
 // The rules for what files and folders are called. No files are touched here, so the window uses it too, to show an example.
 const { clean } = require('./names');
 
-const KINDS = { clip: 'folderClip', vertical: 'folderVertical', twitchClip: 'folderTwitchClip', screenshot: 'folderScreenshot', stream: 'folderStream', part: 'folderPart' };
+const KINDS = { clip: 'folderClip', vertical: 'folderVertical', twitchClip: 'folderTwitchClip', screenshot: 'folderScreenshot', stream: 'folderStream', part: 'folderPart', kickClip: 'folderKickClip', project: 'folderProject' };
 const pad = (n) => String(n).padStart(2, '0');
 const DATES = {
   ymd: (y, m, d) => `${y}-${m}-${d}`,
@@ -28,9 +28,10 @@ function safe(s, max) {
 
 const streamerFolder = (channel) => safe(channel, 60) || 'Unknown streamer';
 
-// The folders below Better Twitch for one kind of save.
+// The folders below Harvest for one kind of save.
 function folders(kind, { channel, at, stream }, s) {
   if (!Object.hasOwn(KINDS, kind)) throw new Error(`Unknown kind of save: ${kind}`);
+  if (kind === 'project') return [safe(s.folderProject, 40) || 'Projects'];
   const who = streamerFolder(channel), what = safe(s[KINDS[kind]], 40) || kind, out = s.folderOrder === 'kind' ? [what, who] : [who, what];
   if (kind === 'clip' && s.clipFolders !== 'none') {
     const date = dateText(at || Date.now(), s.dateStyle), d = new Date(at || Date.now());
@@ -41,6 +42,7 @@ function folders(kind, { channel, at, stream }, s) {
 
 // The file's name, without its ending. suffix is always kept, however long the rest is.
 function fileName(kind, { channel, at, stream, game, title, suffix = '' }, s) {
+  if (kind === 'project') return safe(title, 60) || 'Untitled';
   const pattern = kind === 'stream' || kind === 'part' ? s.streamName : kind === 'screenshot' ? '{title}' : s.clipName;
   const base = safe(fill(pattern, { title, streamer: channel, stream, game, at }, s.dateStyle), 110 - suffix.length) || safe(title, 80) || 'Untitled';
   return suffix ? `${base} ${suffix}` : base;

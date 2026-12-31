@@ -11,6 +11,9 @@
 //   min: 1, max: 8, step: 1, unit: 'seconds', zero: 'No limit',  // number. zero is what 0 means
 //   options: [[30, '30 seconds']],     // choice: [value, label]
 //   other: { min: 5, max: 600, unit: 'seconds' },  // choice of numbers: also lets people type their own
+//   also: (value) => true,             // choice: another value that is fine too
+//   models: true,                      // text: picked from the models OpenAI lists for this account
+//   captions: true,                    // choice: picked with the caption picker
 //   count: 6,                          // numbers: how many boxes. rows: options are switches, the value is the list of hidden ids
 //   example: (value, settings) => '',  // text: shown under the box while typing
 //   advanced: true,                    // tucked under "More options"
@@ -19,11 +22,11 @@
 // }
 //
 // These files run in the engine and in the window, so they can't use Node modules.
-const SECTIONS = ['Twitch account', 'Clipping', 'Watching', 'Layout', 'Moment finder', 'Vertical clips', 'Library', 'Downloads', 'Files and folders', 'Notifications', 'Shortcuts', 'The app itself'];
+const SECTIONS = ['Twitch account', 'AI', 'Clipping', 'Watching', 'Layout', 'Moment finder', 'Editor', 'Auto Clipper', 'Brands', 'Vertical clips', 'Library', 'Downloads', 'Files and folders', 'Notifications', 'Shortcuts', 'The app itself'];
 
 const PREFS = [
-  ...require('./prefs-account'), ...require('./prefs-watch').WATCH, ...require('./prefs-app'), ...require('./prefs-moments'), ...require('./prefs-vertical'),
-  ...require('./prefs-library'), ...require('./prefs-downloads'), ...require('./prefs-files'),
+  ...require('./prefs-account'), ...require('./prefs-ai'), ...require('./prefs-watch').WATCH, ...require('./prefs-app'), ...require('./prefs-moments'), ...require('./prefs-vertical'),
+  ...require('./prefs-editor'), ...require('./prefs-auto'), ...require('./prefs-library'), ...require('./prefs-downloads'), ...require('./prefs-files'),
 ];
 const byId = new Map();
 for (const p of PREFS) {
@@ -42,7 +45,7 @@ function number(n, { min = -Infinity, max = Infinity, step = 1 }) {
 function check(p, v) {
   switch (p.type) {
     case 'switch': return typeof v === 'boolean' ? v : undefined;
-    case 'choice': return p.options.some(([o]) => o === v) ? v : p.other ? number(v, p.other) : undefined;
+    case 'choice': return p.options.some(([o]) => o === v) || p.also?.(v) ? v : p.other ? number(v, p.other) : undefined;
     case 'number': return number(v, p);
     case 'text': return typeof v === 'string' ? (p.clean ? p.clean(v) : v.trim().slice(0, p.max || 200)) || p.default : undefined;
     case 'numbers': {

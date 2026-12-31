@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const listeners = new Set();
 ipcRenderer.on('event', (_e, m) => listeners.forEach((fn) => fn(m)));
 contextBridge.exposeInMainWorld('app', {
@@ -9,5 +9,7 @@ contextBridge.exposeInMainWorld('app', {
   },
   on: (fn) => { const h = (m) => fn(m); listeners.add(h); return () => { listeners.delete(h); }; },
   drag: (ids) => ipcRenderer.send('drag', ids),
+  // Where a dropped file is on this computer. Empty for something that isn't a file here.
+  pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   platform: process.platform,
 });

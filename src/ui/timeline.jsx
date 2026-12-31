@@ -42,7 +42,7 @@ export function Trimmer({ from, to, now, zero, heat, ads = [], moments = [], cut
   useEffect(() => paint(sound.current, (g, h) => {
     if (!wave?.levels) return;
     const top = Math.max(0.05, ...wave.levels.map((v) => v || 0));
-    g.fillStyle = '#5fb0dd';
+    g.fillStyle = '#8f8e97';
     for (let px = 0; px < width; px += 2) {
       const a = from + (px / width) * span, i0 = Math.floor((a - wave.start) / wave.step), i1 = Math.max(i0 + 1, Math.floor((a + (2 / width) * span - wave.start) / wave.step));
       let v = 0; for (let i = i0; i < i1; i++) v = Math.max(v, wave.levels[i] || 0);

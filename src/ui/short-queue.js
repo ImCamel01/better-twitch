@@ -18,7 +18,7 @@ window.app.on(({ type, data }) => {
   if (type === 'short-listen') { const j = jobs.find((x) => x.clip === data.id && ['listening', 'model'].includes(x.state)); if (j) set(j.id, { state: 'listening', percent: data.percent }); }
 });
 
-// { clip: id, title, edit?, words? } uses exactly that edit. Without one, the clip's own saved edit is used,
+// { clip: id, title, edit?, words?, auto? } uses exactly that edit; auto is the Auto Clipper card it comes from. Without one, the clip's own saved edit is used,
 // or a fresh one with `look` (null means the streamer's last look), with captions and hook on or off.
 export function addShorts(list) {
   const add = list.map((x) => ({ ...x, id: ++n, state: 'waiting', percent: 0 }));
@@ -55,7 +55,8 @@ async function work() {
       const texts = await drawAll(edit, words || [], s.fps, s.clip, (k, bytes) => call('shortText', job, k, bytes), { stopped, onPercent: (percent) => set(id, { percent }) });
       if (stopped()) continue;
       set(id, { state: 'rendering', percent: 0 });
-      const { file, id: vertical } = await call('shortRender', { job, id: j.clip, edit, words: words || [], texts });
+      const { file, id: vertical } = await call('shortRender', { job, id: j.clip, edit, words: words || [], texts, title: j.edit ? j.title : undefined });
+      if (j.auto) await call('autoSaved', j.auto, vertical).catch(() => {});
       if (!stopped()) set(id, { state: 'done', percent: 100, file, vertical });
     } catch (e) { if (!stopped()) { if (job) call('shortCancel', job).catch(() => {}); set(id, { state: 'failed', error: e.message }); } }
   }

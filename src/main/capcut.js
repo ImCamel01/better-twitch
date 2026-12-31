@@ -127,7 +127,7 @@ async function createProject(clips, { root = ROOT, cover } = {}) {
   const sizes = await Promise.all([...new Set(clips.map((c) => c.file))].map(async (f) => (await fsp.stat(f)).size));
   const bytes = sizes.reduce((a, b) => a + b, 0);
   const base = folderName(clips.length > 1 ? `${clips[0].title} + ${clips.length - 1} more` : clips[0].title);
-  const tmp = path.join(root, `.better-twitch-${crypto.randomUUID()}`), sub = path.join(tmp, 'Timelines', draft.id);
+  const tmp = path.join(root, `.harvest-${crypto.randomUUID()}`), sub = path.join(tmp, 'Timelines', draft.id);
   const json = (file, data) => fsp.writeFile(file, JSON.stringify(data));
   try {
     await fsp.mkdir(sub, { recursive: true });

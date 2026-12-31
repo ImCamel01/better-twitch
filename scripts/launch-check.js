@@ -24,6 +24,7 @@ const { _electron } = require('playwright-core');
   run(['-i', clip, fromFile, graph, '-map', '[v]', '-map', '[s]', '-c:v', 'libx264', '-c:a', 'aac', path.join(tmp, 'vertical.mp4')]);
   if (!/\bhttps\b/.test(execFileSync(tool('ffmpeg'), ['-hide_banner', '-protocols']).toString())) throw new Error('This ffmpeg cannot use https.');
   console.log('ffmpeg can encode');
+  console.log(execFileSync(tool('ffprobe'), ['-v', 'error', '-show_entries', 'format=duration', clip]).toString().split('\n')[1]);
 
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-launch-'));
   const app = await _electron.launch({ executablePath: exe, env: { ...process.env, BT_DATA: data } });
@@ -34,4 +35,20 @@ const { _electron } = require('playwright-core');
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('window opened');
   await app.close();
+
+  // A new project: the Editor that comes with the app has to start and draw itself.
+  fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ clipsDir: path.join(data, 'clips'), startApp: 'editor', mode: 'incognito', toured: ['app', 'watch', 'trim'] }));
+  const again = await _electron.launch({ executablePath: exe, env: { ...process.env, BT_DATA: data } }), home = await again.firstWindow();
+  await home.locator('.ed-new').click({ timeout: 60000 });
+  let drawn = false;
+  for (let i = 0; i < 120 && !drawn; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    drawn = await again.evaluate(async ({ webContents }) => {
+      const e = webContents.getAllWebContents().find((c) => c.getURL().includes('/projects/'));
+      return !!e && e.executeJavaScript("!!(document.querySelector('[data-timeline]') && document.querySelector('[data-library-tab]'))").catch(() => false);
+    });
+  }
+  if (!drawn) throw new Error(`The Editor never opened: ${await home.locator('body').innerText()}`);
+  console.log('editor opened');
+  await again.close();
 })().catch((e) => { console.error(e); process.exit(1); });

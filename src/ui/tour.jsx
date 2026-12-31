@@ -5,14 +5,12 @@ import { useApp } from './lib.jsx';
 // [what to point at, title, one or two plain sentences]. Steps whose target isn't on screen are skipped.
 const TOURS = {
   app: [
-    [null, 'Welcome to Better Twitch', 'Watch any stream, clip any moment, and keep every clip in one place. This takes half a minute.'],
+    [null, 'Welcome to Harvest', 'Watch any stream, clip any moment, and keep every clip in one place. This takes half a minute.'],
     ['.rail .search', 'Find a streamer', 'Type a name, or paste any Twitch link: a channel, a past stream or a clip.'],
     ['[data-tour="mode"]', 'Incognito or logged in', 'Logged in shows your own streamers and lets you chat. Incognito watches without your Twitch account. Switch here whenever you like.'],
     ['[data-tour="nav-home"]', 'Browse', 'See who is live. Click a stream to watch it. The app records while you watch, so you can always go back and clip.'],
     ['[data-tour="nav-radar"]', 'Moment finder', 'The best moments from every streamer you watch or keep an eye on, best first.'],
-    ['[data-tour="nav-library"]', 'Library', 'Every clip you save lands here. Sort them, tag them, and track which ones are posted.'],
-    ['[data-tour="nav-verticals"]', 'Vertical clips', 'Turn any clip into a vertical one for TikTok, Reels and Shorts. Finished ones wait here.'],
-    ['[data-tour="nav-downloads"]', 'Downloads', 'Save whole past streams or other people\'s clips.'],
+    ['[data-tour="spaces"]', 'Five tools', 'Twitch and Kick are for watching and clipping. Your clips land in the Library. The Editor is where you finish a video yourself, and the Auto Clipper cuts clips for you.'],
     ['.rail .list', 'Your streamers', 'Channels you follow show up here, live ones on top. A red dot means it is being recorded right now.'],
   ],
   watch: [
@@ -25,7 +23,7 @@ const TOURS = {
     ['.controls', 'Player controls', 'Go back, speed up, change quality, hide chat. "Shortcuts" shows the key for everything.'],
   ],
   trim: [
-    ['[data-tour="trim"]', 'Drag the yellow ends', 'Start is where the clip begins, End is where it stops. The rows show the picture, the sound and how fast chat was going.'],
+    ['[data-tour="trim"]', 'Drag the gold ends', 'Start is where the clip begins, End is where it stops. The rows show the picture, the sound and how fast chat was going.'],
     ['.saves', 'Then save it', 'It goes to your Library. You can also send it straight to an editor or make it vertical.'],
   ],
 };

@@ -27,7 +27,7 @@ class VodFinder {
     const { chat, id } = this.v, tw = this.core.twitch;
     const extras = Promise.all([
       this.tracker.madeBy(id, 300000).then((l) => { this.made = l.map((c) => ({ ...c, at: c.offset * 1000 })); }).catch(() => {}),
-      tw.muted(id).then((l) => { this.muted = l; }).catch(() => {}),
+      ...(this.v.meta.site === 'kick' ? [] : [tw.muted(id).then((l) => { this.muted = l; }).catch(() => {})]),
     ]);
     const sound = this.listen().catch(() => {});
     while (await this.awake() && !chat.done && !chat.none) { chat.heat(); this.early(); await sleep(2000); }

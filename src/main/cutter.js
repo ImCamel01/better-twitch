@@ -90,7 +90,8 @@ async function cut({ runs, start, end, exact, out, dir }) {
     input = ['-f', 'concat', '-safe', '0', '-i', list];
   }
   if (exact) {
-    await encode(['-ss', String(offset), ...input, '-t', String(cover - offset), '-map', '0:v:0', '-map', '0:a:0?'], out);
+    // Skipping before the input can land on the keyframe after the in point, up to a couple of seconds late. After it, it's exact.
+    await encode([...input, '-ss', String(offset), '-t', String(cover - offset), '-map', '0:v:0', '-map', '0:a:0?'], out);
     return { start: first.start + offset * 1000 };
   }
   const key = await keyframeBefore(inputs[0], offset);
@@ -105,6 +106,11 @@ async function previews(file, duration, base) {
   await fsp.mkdir(path.dirname(base), { recursive: true });
   await ff(['-ss', String(duration * 0.4), '-i', file, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', `${base}.jpg`]);
   // Twelve frames in a strip, so hovering a clip scrubs through it.
+  if (duration > 600) {
+    // Reading a whole long video for twelve pictures takes minutes, so it jumps to each one.
+    const at = Array.from({ length: FRAMES }, (_, i) => ['-ss', String((duration * (i + 0.5)) / FRAMES), '-i', file]).flat();
+    return void await ff([...at, '-filter_complex', `${Array.from({ length: FRAMES }, (_, i) => `[${i}:v:0]trim=end_frame=1,scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:-1:-1,setsar=1,format=yuv420p[p${i}]`).join(';')};${Array.from({ length: FRAMES }, (_, i) => `[p${i}]`).join('')}hstack=inputs=${FRAMES}[v]`, '-map', '[v]', '-frames:v', '1', '-q:v', '5', `${base}-strip.jpg`]);
+  }
   await ff(['-i', file, '-an', '-vf', `fps=${FRAMES / Math.max(duration, 1)}:round=up,scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:-1:-1,tile=${FRAMES}x1`, '-frames:v', '1', '-q:v', '5', `${base}-strip.jpg`]);
 }
 

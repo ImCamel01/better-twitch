@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CircleHelp, Scissors, MessageSquare, Pause, Play, Plus, Radar as Dish, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { useTint } from './ambient.jsx';
 import './radar.css';
 import { MomentSettings } from './moment-settings.jsx';
 import { TYPE } from './moment-types.js';
-import { Avatar, Empty, call, clamp, count, heatColor, size, time, useApp, useEvent, useKeys } from './lib.jsx';
+import { Avatar, Empty, call, clamp, count, heatColor, size, time, useApp, useEvent, useKeys, useLoad } from './lib.jsx';
 
 const since = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} hr ago` : `${Math.floor(m / 1440)} days ago`; };
 const into = (f) => (f.streamAt ? `${time((f.at - f.streamAt) / 1000)} into the stream` : '');
@@ -57,7 +58,7 @@ function Preview({ f, cut, setCut, video }) {
         <i className="peak" style={{ left: pct(f.at - f.videoStart) }} title="Where it happened" /><i className="playhead" style={{ left: pct(now) }} />
       </div>
       <div className="row cutinfo"><button className="icon ghost" onClick={() => (playing ? video.current.pause() : video.current.play())} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause size={17} /> : <Play size={17} />}</button>
-        <span className="num"><strong>{((b - a) / 1000).toFixed(1)} s</strong> clip</span><span className="dim grow">Drag the yellow ends to change the cut. The red mark is where it happened.</span>
+        <span className="num"><strong>{((b - a) / 1000).toFixed(1)} s</strong> clip</span><span className="dim grow">Drag the gold ends to change the cut. The red mark is where it happened.</span>
         {(cut[0] !== f.start || cut[1] !== f.end) && <button className="ghost" onClick={() => setCut([f.start, f.end])}><RotateCcw size={15} />Suggested cut</button>}</div>
     </div>
   );
@@ -78,15 +79,40 @@ function Steps() {
   return <ol className="steps">
     <li><strong>Add streamers</strong><span>Type a channel name or press one that is live. It watches many at once and carries on when you leave this page.</span></li>
     <li><strong>Let it listen</strong><span>It watches chat and sound. When people laugh, freak out, spam an emote or ask for a clip, it saves a full-quality video of that part. A higher score means a stronger reaction.</span></li>
-    <li><strong>Save or skip</strong><span>Watch each moment, drag the yellow ends if you want a different cut, then press Save clip. It goes to your Library. Not good? Press Skip.</span></li>
+    <li><strong>Save or skip</strong><span>Watch each moment, drag the gold ends if you want a different cut, then press Save clip. It goes to your Library. Not good? Press Skip.</span></li>
   </ol>;
 }
 
+// Kick's past streams and the clips viewers already made, for one streamer at a time.
+function KickPast({ channels }) {
+  const { go, toast, base } = useApp(), [login, setLogin] = useState(''), [typed, setTyped] = useState(''), [period, setPeriod] = useState('LAST_WEEK'), [tab, setTab] = useState('streams');
+  const who = login || channels[0] || '';
+  const list = useLoad(() => (who ? call(tab === 'streams' ? 'videos' : 'clips', who, period) : Promise.resolve([])), [who, tab, period]);
+  const save = (x) => call('download', { url: x.url, title: x.title }).then(() => toast({ text: 'Saving to your Library', go: { view: 'downloads' } }), (e) => toast({ text: e.message, bad: true }));
+  return (
+    <section className="kickpast" aria-label="Past streams and top clips">
+      <div className="row wrap"><h2>Past streams and top clips</h2>
+        <select aria-label="Kick streamer" value={who} onChange={(e) => setLogin(e.target.value)}>{!who && <option value="">No streamer yet</option>}{[...new Set([who, ...channels].filter(Boolean))].map((c) => <option key={c} value={c}>{c.slice(5)}</option>)}</select>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); const s = typed.trim().replace(/^.*kick\.com\//, '').replace(/[/?].*$/, '').toLowerCase(); if (s) { setLogin(`kick~${s}`); setTyped(''); } }}><input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Any Kick channel" aria-label="Any Kick channel" /><button disabled={!typed.trim()}>Show</button></form>
+        <div className="seg">{[['streams', 'Past streams'], ['clips', 'Top clips']].map(([k, l]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {tab === 'clips' && <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Period"><option value="LAST_DAY">Today</option><option value="LAST_WEEK">This week</option><option value="LAST_MONTH">This month</option><option value="ALL_TIME">All time</option></select>}</div>
+      {tab === 'streams' && <p className="dim">Open one and the moment finder reads its chat and sound, then marks the best parts on the timeline.</p>}
+      {list.error && <p className="dim">{list.error} <button onClick={list.reload}>Try again</button></p>}
+      {list.loading && who && <p className="dim">Loading</p>}
+      {!list.loading && !list.error && who && !list.data?.length && <p className="dim">{tab === 'streams' ? 'Kick has no past streams for this channel. It keeps them for about 30 days.' : 'No clips in this period.'}</p>}
+      <div className="kickrow">{!list.loading && list.data?.slice(0, 12).map((x) => <article key={x.id || x.slug}>
+        <button className="stream" aria-label={`${tab === 'streams' ? 'Open' : 'Save'} ${x.title}`} onClick={() => (tab === 'streams' ? go({ view: 'vod', id: x.id }) : save(x))}><span className="shot" style={{ backgroundImage: x.preview ? `url("${x.preview}")` : undefined }}><span className="num dur">{time(x.duration)}</span></span></button>
+        <strong title={x.title}>{x.title || 'Untitled stream'}</strong><span className="dim">{tab === 'streams' ? `${count(x.views)} viewers, ${new Date(x.publishedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : `${count(x.views)} views. Click to save.`}</span></article>)}</div>
+    </section>
+  );
+}
+
 export function Radar({ find }) {
-  const { go, toast, channels, settings } = useApp();
+  const { base, go, toast, channels, settings, space } = useApp();
+  const kick = space === 'kick', ours = (login) => String(login).startsWith('kick~') === kick;
   const [radar, setRadar] = useState(null), [list, setList] = useState(null), [f, setF] = useState({ state: 'new', sort: 'newest', login: '', type: '', min: 0 });
   const [sel, setSel] = useState(find || null), [cut, setCut] = useState([0, 0]), [busy, setBusy] = useState(false), [tune, setTune] = useState(false), [how, setHow] = useState(false), [name, setName] = useState(''), video = useRef();
-  const load = () => call('finds', { ...f, login: f.login || undefined, type: f.type || undefined }).then(setList).catch((e) => toast({ text: e.message, bad: true }));
+  const load = () => call('finds', { ...f, login: f.login || undefined, type: f.type || undefined }).then((l) => setList(l.filter((x) => ours(x.login)))).catch((e) => toast({ text: e.message, bad: true }));
   useEffect(() => { load(); }, [f]);
   useEffect(() => { if (find) { setF((x) => ({ ...x, state: 'all', login: '', type: '', min: 0 })); setSel(find); } }, [find]);
   useEvent('find', load);
@@ -94,36 +120,38 @@ export function Radar({ find }) {
 
   const cur = useMemo(() => list?.find((x) => x.id === sel) || list?.[0] || null, [list, sel]);
   useEffect(() => { if (cur) { setSel(cur.id); setCut([Math.max(cur.start, cur.videoStart ?? cur.start), Math.min(cur.end, cur.videoStart != null ? cur.videoStart + cur.duration * 1000 : cur.end)]); } }, [cur?.id]);
+  useTint(cur ? `${base}/thumb/m-${cur.id}` : null);
   const step = (d) => { const i = list?.findIndex((x) => x.id === cur?.id); const n = list?.[i + d]; if (n) setSel(n.id); return n; };
   const leave = () => { const i = list.findIndex((x) => x.id === cur.id); setSel((list[i + 1] || list[i - 1])?.id || null); };
   const clip = async () => { if (!cur?.hasVideo || busy) return; setBusy(true); const id = cur.id; try { const c = await call('findClip', id, { start: cut[0], end: cut[1] }); toast({ text: 'Clip saved to your library', clip: c.id }); if (f.state === 'new') leave(); } catch (e) { toast({ text: e.message, bad: true }); } setBusy(false); };
   const pass = (state = 'passed') => { if (!cur) return; call('findState', [cur.id], state).catch((e) => toast({ text: e.message, bad: true })); if (f.state !== 'all') leave(); };
-  const add = async (login) => { try { await call('scout', login, true); setName(''); } catch (e) { toast({ text: e.message, bad: true }); } };
+  const add = async (login) => { try { await call('scout', kick && !login.startsWith('kick~') ? `kick~${login.toLowerCase()}` : login, true); setName(''); } catch (e) { toast({ text: e.message, bad: true }); } };
   useKeys((e, typing) => {
     if (typing || e.target.closest?.('[role=slider]')) return;
     const k = e.key.toLowerCase(), act = { arrowdown: () => step(1), arrowup: () => step(-1), enter: clip, x: () => pass(), ' ': () => video.current && (video.current.paused ? video.current.play() : video.current.pause()) }[k];
     if (act && !(e.target.closest?.('button') && ['enter', ' '].includes(k))) { e.preventDefault(); act(); }
   });
 
-  const scouts = radar?.scouts || [], follow = channels.filter((c) => c.live && !settings.scouts.includes(c.login)).slice(0, 6), I = cur && (TYPE[cur.type]?.[1] || MessageSquare);
+  const scouts = (radar?.scouts || []).filter((s) => ours(s.login)), follow = channels.filter((c) => c.live && ours(c.login) && !settings.scouts.includes(c.login)).slice(0, 6), I = cur && (TYPE[cur.type]?.[1] || MessageSquare);
   return (
     <div className="radar">
-      <header className="mf-top"><div className="grow"><h1>Moment finder</h1><p className="dim">Watches several streams for you and saves a video every time something clip-worthy happens.</p></div>
+      <header className="mf-top"><div className="grow"><h1>Moment finder{kick && <span className="beta">Beta</span>}</h1><p className="dim">Watches several streams for you and saves a video every time something clip-worthy happens.</p></div>
         <button aria-expanded={how} className={how ? 'on' : ''} onClick={() => setHow(!how)}><CircleHelp size={16} />How it works</button>
         <button className={tune ? 'on' : ''} aria-expanded={tune} onClick={() => setTune(!tune)}><SlidersHorizontal size={16} />Settings</button></header>
       {(how || (radar && !scouts.length && !list?.length)) && <Steps />}
       {tune && <MomentSettings />}
       <section className="scouts" aria-label="Streamers being watched">
         {[...scouts].sort((a, b) => !!b.live - !!a.live || b.score - a.score).map((s) => <Scout key={s.login} s={s} onOpen={() => go({ view: s.live ? 'watch' : 'channel', login: s.login })} onRemove={() => call('scout', s.login, false)} />)}
-        <form className="scout add" onSubmit={(e) => { e.preventDefault(); if (name.trim()) add(name.trim().replace(/^.*twitch\.tv\//, '').replace(/[/?].*$/, '')); }}>
+        <form className="scout add" onSubmit={(e) => { e.preventDefault(); if (name.trim()) add(name.trim().replace(/^.*(twitch\.tv|kick\.com)\//, '').replace(/[/?].*$/, '')); }}>
           <label htmlFor="scout-name"><strong>Add a streamer</strong></label>
           <div className="row"><input id="scout-name" className="grow" value={name} onChange={(e) => setName(e.target.value)} placeholder="Channel name" /><button className="icon" aria-label="Add" disabled={!name.trim()}><Plus size={16} /></button></div>
           {follow.length > 0 && <div className="chips">{follow.map((c) => <button type="button" key={c.login} onClick={() => add(c.login)}><Plus size={13} />{c.name}</button>)}</div>}
         </form>
       </section>
+      {kick && <KickPast channels={[...new Set([...settings.scouts, ...settings.follows, ...channels.map((c) => c.login)].filter(ours))]} />}
       {(list?.length > 0 || f.state !== 'new' || f.login || f.type || f.min > 0 || radar?.size > 0) && <div className="filters">
         <div className="seg" role="group" aria-label="Which moments">{[['new', 'To review'], ['clipped', 'Saved as clips'], ['passed', 'Skipped'], ['all', 'All']].map(([k, l]) => <button key={k} aria-pressed={f.state === k} onClick={() => setF({ ...f, state: k })}>{l}{k === 'new' && radar?.unseen ? <span className="num">{radar.unseen}</span> : null}</button>)}</div>
-        <select aria-label="Streamer" value={f.login} onChange={(e) => setF({ ...f, login: e.target.value })}><option value="">Every streamer</option>{radar?.channels.map((c) => <option key={c.login} value={c.login}>{c.name}</option>)}</select>
+        <select aria-label="Streamer" value={f.login} onChange={(e) => setF({ ...f, login: e.target.value })}><option value="">Every streamer</option>{radar?.channels.filter((c) => ours(c.login)).map((c) => <option key={c.login} value={c.login}>{c.name}</option>)}</select>
         <select aria-label="Kind of moment" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="">Every kind</option>{Object.entries(TYPE).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
         <select aria-label="Lowest score" value={f.min} onChange={(e) => setF({ ...f, min: Number(e.target.value) })}><option value={0}>Any score</option>{[50, 65, 80].map((n) => <option key={n} value={n}>Score {n} and up</option>)}</select>
         <select aria-label="Order" value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })}><option value="newest">Newest first</option><option value="best">Best first</option></select>

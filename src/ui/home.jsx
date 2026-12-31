@@ -1,21 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, Check, FolderOpen, Play, RotateCcw, Star, X } from 'lucide-react';
+import Hls from 'hls.js';
+import { ArrowDownToLine, Check, FolderOpen, Play, RotateCcw, Heart, CircleDot, X } from 'lucide-react';
 import { Avatar, Empty, call, count, date, size, time, useApp, useLoad } from './lib.jsx';
 import { Place } from './place.jsx';
 import { AccountHome, IncognitoHome, useFollows } from './account.jsx';
+import { useTint } from './ambient.jsx';
 import './home.css';
 
 const bg = (url) => (url ? { backgroundImage: `url("${url}")` } : undefined);
 const long = (s) => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
 export const ago = (t) => {
   const m = Math.max(0, Math.floor((Date.now() - new Date(t)) / 60000));
-  return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : m < 2880 ? 'yesterday' : m < 43200 ? `${Math.floor(m / 1440)} days ago` : date(new Date(t).getTime());
+  return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : m < 2880 ? 'yesterday' : m < 43200 ? `${Math.floor(m / 1440)} days ago` : date(new Date(t).getTime());
 };
 const seconds = (text) => {
   const s = text.trim();
   return /^\d+(:[0-5]?\d){0,2}$/.test(s) ? s.split(':').reduce((n, p) => n * 60 + Number(p), 0) : null;
 };
-const vodUrl = (id) => `https://www.twitch.tv/videos/${id}`;
+export const vodUrl = (id) => (String(id).startsWith('kick~') ? `https://kick.com/${id.split('~')[1]}/videos/${id.split('~')[2]}` : `https://www.twitch.tv/videos/${id}`);
 
 // Paste a Twitch link anywhere on a browse screen: channels and streams open, clips preview.
 function usePaste(onClip) {
@@ -26,7 +28,7 @@ function usePaste(onClip) {
     const h = async (e) => {
       if (e.target.closest?.('input, textarea, select') || document.querySelector('dialog[open]')) return;
       const text = e.clipboardData.getData('text').trim();
-      if (!/twitch\.tv\//i.test(text)) return;
+      if (!/(twitch\.tv|kick\.com)\//i.test(text)) return;
       try {
         const r = await call('open', text);
         if (r.kind === 'channel') go({ view: 'watch', login: r.login });
@@ -39,7 +41,7 @@ function usePaste(onClip) {
   }, []);
 }
 
-function Dialog({ label, onClose, className = '', children }) {
+export function Dialog({ label, onClose, className = '', children }) {
   const ref = useRef();
   useEffect(() => { ref.current.showModal(); }, []);
   return <dialog ref={ref} className={`sheet ${className}`} aria-label={label} onClose={onClose} onKeyDown={(e) => e.stopPropagation()} onClick={(e) => e.target === ref.current && ref.current.close()}>{children}</dialog>;
@@ -47,11 +49,24 @@ function Dialog({ label, onClose, className = '', children }) {
 
 // ---------- live channels ----------
 
-export function LiveCard({ c, lead }) {
+const LiveFor = ({ c }) => <span className="num onair">Live {long((Date.now() - Date.parse(c.live.startedAt)) / 1000)}</span>;
+
+// The one stream the page opens with, big, with its name on the picture.
+export function LeadCard({ c }) {
+  const { go } = useApp(), picture = c.live.preview?.replace(/440x248/, '1280x720');
+  useTint(picture);
+  return <article className="live-card lead">
+    <button className="stream" aria-label={`Watch ${c.name}`} onClick={() => go({ view: 'watch', login: c.login })}><span className="shot" style={bg(picture)}><LiveFor c={c} /></span></button>
+    <div className="lead-on"><Avatar c={c} s={46} /><div className="grow"><button className="plain name" title={`${c.name}'s channel`} onClick={() => go({ view: 'channel', login: c.login })}>{c.name}</button><strong title={c.live.title}>{c.live.title}</strong><span>{c.live.game && `${c.live.game}, `}<span className="num">{count(c.live.viewers)}</span> watching</span></div>
+      <button className="primary large" onClick={() => go({ view: 'watch', login: c.login })}><Play size={16} />Watch and clip</button></div>
+  </article>;
+}
+
+export function LiveCard({ c }) {
   const { go, account } = useApp();
   return (
-    <article className={`live-card ${lead ? 'lead' : ''}`}>
-      <button className="stream" aria-label={`Watch ${c.name}`} onClick={() => go({ view: 'watch', login: c.login })}><span className="shot" style={bg(lead ? c.live.preview?.replace(/440x248/, '1280x720') : c.live.preview)}><span className="num onair">Live {long((Date.now() - Date.parse(c.live.startedAt)) / 1000)}</span></span></button>
+    <article className="live-card">
+      <button className="stream" aria-label={`Watch ${c.name}`} onClick={() => go({ view: 'watch', login: c.login })}><span className="shot" style={bg(c.live.preview)}><LiveFor c={c} /></span></button>
       <div className="who"><Avatar c={c} s={36} /><span className="grow"><button className="plain name" onClick={() => go({ view: 'channel', login: c.login })}>{c.name}</button><strong title={c.live.title}>{c.live.title}</strong><span className="dim"><span className="num">{count(c.live.viewers)}</span> watching{c.live.game && `, ${c.live.game}`}</span>{account.subs.includes(c.login) && <span className="sub-tag">Subscribed</span>}</span></div>
     </article>
   );
@@ -62,18 +77,19 @@ export function Home() {
   const { account } = useApp();
   const [game, setGame] = useState(null), [clip, setClip] = useState(null), list = useRef();
   usePaste(setClip);
-  const top = useLoad(() => call('top', game), [game, account.on]), games = useLoad(() => call('games'), []);
+  const top = useLoad(() => call('top', game), [game, account.on]), games = useLoad(() => call('games'), []), first = (games.data || []).slice(0, 5);
   const popular = (
     <section ref={list}>
-      <h2>{game ? `Live in ${game}` : 'Biggest on Twitch right now'}</h2>
-      <div className="chips">{game && <button className="on" onClick={() => setGame(null)}>{game}<X size={12} /></button>}{games.data?.filter((g) => g.name !== game).slice(0, 14).map((g) => <button key={g.name} onClick={() => setGame(g.name)}>{g.title}</button>)}</div>
+      <header className="cats-head"><h2>{game ? `Live in ${game}` : 'Biggest on Twitch right now'}</h2>
+        <div className="cats" role="group" aria-label="Categories"><button aria-pressed={!game} onClick={() => setGame(null)}>All</button>{game && !first.some((g) => g.name === game) && <button aria-pressed="true" onClick={() => setGame(null)}>{games.data?.find((g) => g.name === game)?.title || game}<X size={12} /></button>}{first.map((g) => <button key={g.name} aria-pressed={g.name === game} onClick={() => setGame(g.name)}>{g.title}</button>)}
+          {games.data?.length > 5 && <select className="quiet" aria-label="More categories" value="" onChange={(e) => setGame(e.target.value)}><option value="" disabled>More</option>{games.data.slice(5).map((g) => <option key={g.name} value={g.name}>{g.title}</option>)}</select>}</div></header>
       {top.error ? <Empty title="Couldn't load streams">{top.error} <button onClick={top.reload}>Try again</button></Empty>
         : top.data?.length === 0 ? <Empty title="Nobody is live here">Pick another game.</Empty>
         : <div className="grid wide">{top.data?.map((c) => <LiveCard key={c.login} c={c} />)}</div>}
     </section>
   );
   const openGame = (g) => { setGame(g); setTimeout(() => list.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0); };
-  return <div className="page">{account.on ? <AccountHome popular={popular} onGame={openGame} /> : <IncognitoHome popular={popular} />}{clip && <ClipDialog clip={clip} onClose={() => setClip(null)} />}</div>;
+  return <div className="page">{account.on ? <AccountHome popular={popular} onGame={openGame} /> : <IncognitoHome popular={popular} top={game ? null : top.data} />}{clip && <ClipDialog clip={clip} onClose={() => setClip(null)} />}</div>;
 }
 
 export function SearchPage({ q }) {
@@ -95,22 +111,23 @@ export function SearchPage({ q }) {
 function Follow({ login, name }) {
   const { toast } = useApp(), { app, twitch } = useFollows();
   const on = app.has(login);
-  if (!on && twitch.has(login)) return <button className="following" disabled title="You follow them on Twitch. To stop, unfollow them there."><Star size={15} fill="currentColor" />Following on Twitch</button>;
-  return <button className={on ? 'following' : ''} title={on ? `Unfollow ${name}` : `Follow ${name}`} onClick={() => call('follow', login, !on).catch((e) => toast({ text: e.message, bad: true }))}><Star size={15} fill={on ? 'currentColor' : 'none'} />{on ? 'Following' : 'Follow'}</button>;
+  if (!on && twitch.has(login)) return <button className="following" disabled title="You follow them on Twitch. To stop, unfollow them there."><Heart size={15} fill="currentColor" />Following on Twitch</button>;
+  return <button className={on ? 'following' : ''} title={on ? `Unfollow ${name}` : `Follow ${name}`} onClick={() => call('follow', login, !on).catch((e) => toast({ text: e.message, bad: true }))}><Heart size={15} fill={on ? 'currentColor' : 'none'} />{on ? 'Following' : 'Follow'}</button>;
 }
 
 // ---------- one channel ----------
 
 export function Channel({ login }) {
   const { go, settings, toast } = useApp();
+  const kick = login.startsWith('kick~');
   const [tab, setTab] = useState('streams'), [period, setPeriod] = useState('LAST_WEEK');
   const [ask, setAsk] = useState(null), [clip, setClip] = useState(null), [picked, setPicked] = useState(() => new Map());
   usePaste(setClip);
   const c = useLoad(() => call('channel', login), [login]);
   const vods = useLoad(() => call('videos', login), [login]);
   const clips = useLoad(() => (tab === 'clips' ? call('clips', login, period) : Promise.resolve(null)), [login, tab, period]);
-  const pinned = settings.pinned.includes(login), name = c.data?.name || login;
-  if (c.data === null && !c.loading) return <div className="page"><Empty title={`No channel called ${login}`}>Check the spelling and search again.</Empty></div>;
+  const pinned = settings.pinned.includes(login), name = c.data?.name || login.replace('kick~', '');
+  if (c.data === null && !c.loading) return <div className="page"><Empty title={`No channel called ${login.replace('kick~', '')}`}>Check the spelling and search again.</Empty></div>;
   const v = tab === 'streams' ? vods : clips;
   const pick = (x) => setPicked((old) => { const m = new Map(old); m.has(x.slug) ? m.delete(x.slug) : m.set(x.slug, x); return m; });
   const saveClips = async (list) => {
@@ -123,15 +140,15 @@ export function Channel({ login }) {
   return (
     <div className="page">
       <header className="about chan-head"><Avatar c={c.data || { name: login }} s={64} /><div className="grow"><h1>{name}</h1><p>{c.error || (c.data?.live ? <><span className="live-word">Live</span> {count(c.data.live.viewers)} watching: {c.data.live.title}</> : c.data ? (c.data.lastStreamAt ? `Streamed ${ago(c.data.lastStreamAt)}` : 'Offline') : '')}</p></div>
-        <button className={pinned ? 'on' : ''} aria-pressed={pinned} onClick={() => call('pin', login, !pinned).catch((e) => toast({ text: e.message, bad: true }))} title="Keeps this channel recording whenever it's live and the app is open">{pinned && <Check size={15} />}Always record</button>
+        <button className={pinned ? 'on' : ''} aria-pressed={pinned} onClick={() => call('pin', login, !pinned).catch((e) => toast({ text: e.message, bad: true }))} title="Keeps this channel recording whenever it's live and the app is open"><CircleDot size={15} />Always record</button>
         {c.data && <button title={`Everything you saved from ${name}`} onClick={() => call('openFolder', { channel: name }).catch((e) => toast({ text: e.message, bad: true }))}><FolderOpen size={15} />Open folder</button>}
         <Follow login={login} name={name} />
         {c.data?.live && <button className="primary" onClick={() => go({ view: 'watch', login })}><Play size={15} fill="currentColor" />Watch live</button>}</header>
-      <div className="row"><div className="seg"><button aria-pressed={tab === 'streams'} onClick={() => setTab('streams')}>Past streams</button><button aria-pressed={tab === 'clips'} onClick={() => setTab('clips')}>Top clips</button></div>
+      <div className="row"><div className="seg"><button aria-pressed={tab === 'streams'} onClick={() => setTab('streams')}>Past streams{kick && ' (beta)'}</button><button aria-pressed={tab === 'clips'} onClick={() => setTab('clips')}>Top clips</button></div>
         {tab === 'clips' && <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Period"><option value="LAST_DAY">Today</option><option value="LAST_WEEK">This week</option><option value="LAST_MONTH">This month</option><option value="ALL_TIME">All time</option></select>}</div>
       {v.loading && !v.data && <p className="dim">Loading</p>}
       {v.error && <Empty title="Couldn't load this">{v.error} <button onClick={v.reload}>Try again</button></Empty>}
-      {!v.loading && v.data?.length === 0 && <Empty title={tab === 'streams' ? 'No past streams' : 'No clips in this period'}>{tab === 'streams' ? 'This channel may not save its streams on Twitch, or may keep them for subscribers.' : 'Pick a longer period.'}</Empty>}
+      {!v.loading && v.data?.length === 0 && <Empty title={tab === 'streams' ? 'No past streams' : 'No clips in this period'}>{tab !== 'streams' ? 'Pick a longer period.' : kick ? 'Kick keeps past streams for about 30 days.' : 'This channel may not save its streams on Twitch, or may keep them for subscribers.'}</Empty>}
       {tab === 'streams' && <Streams list={vods.data} onDownload={(x) => setAsk({ kind: 'vod', id: x.id, url: vodUrl(x.id), title: x.title, name, duration: x.duration, chapters: x.chapters })} />}
       {tab === 'clips' && !clips.loading && <div className="grid clips">{clips.data?.map((x) => (
         <article key={x.slug} className={picked.has(x.slug) ? 'clip picked' : 'clip'}>
@@ -172,7 +189,7 @@ function Streams({ list, onDownload }) {
 
 // ---------- dialogs ----------
 
-function DownloadDialog({ item, onClose }) {
+export function DownloadDialog({ item, onClose, onJob }) {
   const { toast, settings: { downloadQuality: usual } } = useApp();
   const info = useLoad(() => (item.qualities ? Promise.resolve(item) : call('linkInfo', item.url)), [item.url]);
   const total = item.duration || 0;
@@ -185,7 +202,8 @@ function DownloadDialog({ item, onClose }) {
     if (bad || busy) return;
     setBusy(true);
     try {
-      await call('download', { url: item.url, title: item.title, name: item.name, quality: quality || undefined, ...(whole ? {} : { start: a, end: b }) });
+      const job = await call('download', { url: item.url, title: item.title, name: item.name, quality: quality || undefined, ...(whole ? {} : { start: a, end: b }) });
+      if (onJob) { onJob(job); return onClose(); }
       toast({ text: whole ? 'Downloading the whole stream' : `Downloading ${time(b - a)} of the stream`, go: { view: 'downloads' } });
       onClose();
     } catch (err) { setError(err.message); setBusy(false); }
@@ -205,13 +223,21 @@ function DownloadDialog({ item, onClose }) {
 function ClipDialog({ clip, name, onClose }) {
   const { toast, settings } = useApp();
   const info = useLoad(() => call('linkInfo', clip.url), [clip.url]);
-  const title = clip.title || info.data?.title || 'Twitch clip';
+  const title = clip.title || info.data?.title || 'Clip';
   const video = useRef();
-  useEffect(() => { if (video.current) { video.current.volume = settings.volume; video.current.muted = settings.muted; } }, [info.data]);
+  useEffect(() => {
+    const v = video.current, src = info.data?.src;
+    if (!v) return;
+    v.volume = settings.volume; v.muted = settings.muted;
+    if (!src?.endsWith('.m3u8')) return;
+    // Kick's clips come as a playlist, which the video element can't read by itself.
+    const h = new Hls(); h.loadSource(src); h.attachMedia(v); v.play().catch(() => {});
+    return () => h.destroy();
+  }, [info.data]);
   const save = () => call('download', { url: clip.url, title, name: name || info.data?.name }).then(() => { toast({ text: 'Saving to your Library', go: { view: 'downloads' } }); onClose(); }, (e) => toast({ text: e.message, bad: true }));
   return (
     <Dialog label={title} onClose={onClose} className="player">
-      <div className="screen" style={bg(clip.preview)}>{info.data?.src && <video ref={video} src={info.data.src} controls autoPlay />}{info.error && <p>{info.error}</p>}</div>
+      <div className="screen" style={bg(clip.preview)}>{info.data?.src && <video ref={video} src={info.data.src.endsWith('.m3u8') ? undefined : info.data.src} controls autoPlay />}{info.error && <p>{info.error}</p>}</div>
       <div className="row"><div className="grow"><h2>{title}</h2><p className="dim">{[name || info.data?.name, clip.by && `clipped by ${clip.by}`].filter(Boolean).join(', ')}</p></div><button onClick={onClose}>Close</button><button className="primary" onClick={save}><ArrowDownToLine size={16} />Save to library</button></div>
     </Dialog>
   );
@@ -245,9 +271,9 @@ export function Downloads() {
     return [d.name, part, d.state === 'queued' ? 'waiting' : d.state === 'cancelled' ? 'cancelled' : d.size && size(d.size)].filter(Boolean).join(', ');
   };
   return (
-    <div className="page narrow"><header className="row"><div className="grow"><h1>Downloads</h1><p className="dim">For whole past streams, parts of them, and clips other people made. Paste a Twitch link and press Download.</p></div><button onClick={() => act('openFolder')}><FolderOpen size={16} />Open folder</button></header>
+    <div className="page narrow"><header className="row"><div className="grow"><h1>Downloads</h1><p className="dim">For whole past streams, parts of them, and clips other people made. Paste a Twitch or Kick link and press Download.</p></div><button onClick={() => act('openFolder')}><FolderOpen size={16} />Open folder</button></header>
       <form className="row" onSubmit={(e) => { e.preventDefault(); add(url); }}><input className="grow" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a past stream or clip link" aria-label="Link" /><button className="primary" disabled={!url.trim() || busy}>{busy ? 'Looking it up' : 'Download'}</button></form>
-      {!list.length && <Empty title="Nothing downloading">Copy the link of any past stream or clip on Twitch and paste it above. Everything goes in your Better Twitch folder, sorted by streamer. Clips also show up in your Library.</Empty>}
+      {!list.length && <Empty title="Nothing downloading">Copy the link of any past stream or clip on Twitch or Kick and paste it above. Everything goes in your Harvest folder, sorted by streamer. Clips also show up in your Library.</Empty>}
       {finished.length > 0 && <div className="row end"><button className="ghost dim" onClick={() => finished.forEach((d) => act('removeDownload', d.id))}>Clear finished</button></div>}
       <div className="jobs">{list.map((d) => (
         <article key={d.id} data-state={d.state}><div className="grow"><strong title={d.title}>{d.title}</strong><p className="num">{says(d)}</p>{d.state === 'running' && <progress max="100" value={d.percent} aria-label={d.title} />}{d.state === 'done' && <Place file={d.file} />}</div>

@@ -5,6 +5,12 @@ const STATUSES = Object.keys(STATUS);
 const OLD_STATUS = { keep: 'todo', edited: 'ready' };
 const statusId = (s) => OLD_STATUS[s] || s;
 
+// A video of the person's own, used where it is on their computer. The app must never rename, move or delete that file.
+const OWN = 'file';
+const isOwn = (c) => c?.source === OWN;
+const goneText = (c) => `"${String(c.file).split(/[\\/]/).pop()}" is not where it was. It was moved, renamed or deleted, or its drive is not plugged in.${isOwn(c) ? ' Plug the drive back in, or drop the file into the Auto Clipper again from its new place.' : ''}`;
+const siteOf = (c) => (isOwn(c) ? 'own' : c.source === 'kick' || c.login?.startsWith('kick~') ? 'kick' : 'twitch');
+
 const lower = (v) => String(v ?? '').toLowerCase();
 const FIELDS = { from: 'streamer', streamer: 'streamer', game: 'game', tag: 'tag', is: 'status', status: 'status', chat: 'chat', clipper: 'clipper',
   rating: 'rating', stars: 'rating', longer: 'longer', shorter: 'shorter', after: 'after', before: 'before', stream: 'stream' };
@@ -103,4 +109,4 @@ function curveOf(chat, duration) {
   return out;
 }
 
-module.exports = { STATUS, STATUSES, statusId, parseQuery, matches, chatReason, startedAt, findMoments, platformOf, squeeze, curveOf };
+module.exports = { OWN, isOwn, goneText, siteOf, STATUS, STATUSES, statusId, parseQuery, matches, chatReason, startedAt, findMoments, platformOf, squeeze, curveOf };

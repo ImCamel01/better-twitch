@@ -91,12 +91,12 @@ class VodChat {
     this.scanning = true;
     try {
       // Coarse first, then halfway between, so the whole bar fills in early.
-      for (let gap = Math.max(60, this.duration / 60); this.scanned < MAX_SCAN; gap /= 2) {
+      for (let gap = Math.max(60, this.duration / 60); this.scanned < (this.maxScan || MAX_SCAN); gap /= 2) {
         let hit = false;
         for (let t = gap / 2; t < this.duration; t += gap) {
           if (this.gapAfter(t) > t) continue;
           if (Date.now() - this.wanted > 10000 || this.none) return;
-          if (this.scanned++ >= MAX_SCAN) break;
+          if (this.scanned++ >= (this.maxScan || MAX_SCAN)) break;
           hit = true;
           await this.page(Math.floor(t), false);
         }

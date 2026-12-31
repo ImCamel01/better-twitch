@@ -1,54 +1,29 @@
 // Draws the text layer of a vertical video: hook, captions, name tag. The preview and the export both use this,
-// so what you see is what lands in the file. Everything is in 1080x1920 pixels.
-import { H, POP, W, boxes, overlayRuns, pages, state, timing } from '../main/short-model.js';
+// so what you see is what lands in the file. Everything is in the pixels of the
+// edit's own shape (dims in short-model.js), 1080x1920 for most.
+import { boxes, dims, overlayRuns, pages, state, timing } from '../main/short-model.js';
+import { HOOK_STYLES, MAX, wrap } from '../main/card-look.js';
+import { drawCaptionOn, loadCaptionFonts } from './caption-draw.js';
+import { endLook, logoBox } from '../main/brand.js';
 
-const M = "'Montserrat Variable', sans-serif", A = "'Archivo Variable', sans-serif";
-export const CAPTION_STYLES = {
-  pop: { name: 'Pop', font: M, weight: 900, size: 88, upper: true, outline: 0.2, mark: 'color' },
-  box: { name: 'Box', font: M, weight: 800, size: 78, outline: 0.12, mark: 'box' },
-  punch: { name: 'Punch', font: "'Anton'", weight: 400, size: 112, upper: true, outline: 0.14, mark: 'color' },
-  comic: { name: 'Comic', font: "'Luckiest Guy'", weight: 400, size: 96, upper: true, outline: 0.2, mark: 'color' },
-  loud: { name: 'Loud', font: "'Bangers'", weight: 400, size: 116, upper: true, outline: 0.16, mark: 'color' },
-  clean: { name: 'Clean', font: A, weight: 650, size: 68, outline: 0, mark: 'none' },
-};
-export const HOOK_STYLES = {
-  white: { name: 'White box', font: A, weight: 750, size: 62, fill: '#ffffff', text: '#111111' },
-  dark: { name: 'Dark box', font: A, weight: 750, size: 62, fill: '#0e1419', text: '#ffffff' },
-  color: { name: 'Color box', font: M, weight: 850, size: 60, fill: null, text: '#111111' },
-  outline: { name: 'Outline', font: M, weight: 900, size: 74, text: '#ffffff', outline: 0.2 },
-};
-export const COLORS = ['#ffe14a', '#3dff7f', '#4ad8ff', '#ff5a5a', '#ff7bd5', '#ffffff'];
-const MAX = 900;
+const A = "'Archivo Variable', sans-serif";
+export { HOOK_STYLES };
+export { CAPTION_STYLES, COLORS } from '../main/caption-presets.js';
+let W = 1080, H = 1920; // the shape being drawn, set by drawText
 
 let fonts;
-export const loadFonts = () => (fonts ??= Promise.all([...Object.values(CAPTION_STYLES), ...Object.values(HOOK_STYLES)].map((s) => document.fonts.load(`${s.weight} 80px ${s.font}`, 'AÄé?'))));
+export const loadFonts = () => (fonts ??= Promise.all([loadCaptionFonts(), ...Object.values(HOOK_STYLES).map((s) => document.fonts.load(`${s.weight} 80px ${s.font}`, 'AÄé?'))]));
 
 const face = (s, px) => `${s.weight} ${px}px ${s.font}`;
 function setUp(ctx, s, px) { ctx.font = face(s, px); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; }
 
-// Breaks words into lines that fit, shrinking the type when a single word is too wide. A line break typed by hand is kept.
-function lines(ctx, s, px, words, max) {
-  setUp(ctx, s, px);
-  const widest = Math.max(...words.map((w) => ctx.measureText(w.text).width));
-  if (widest > max) { px = Math.floor((px * max) / widest); setUp(ctx, s, px); }
-  const space = ctx.measureText(' ').width, out = [{ words: [], width: 0 }];
-  for (const w of words) {
-    const width = ctx.measureText(w.text).width;
-    let l = out.at(-1);
-    if (l.words.length && (w.br || l.width + space + width > max)) out.push(l = { words: [], width: 0 });
-    const x = l.words.length ? l.width + space : 0;
-    l.words.push({ ...w, x, width }); l.width = x + width;
-  }
-  return { rows: out, px };
+// The lines, broken as wrap() says, with the pen set to the size they ended up in.
+function lines(ctx, s, px, words, max, even) {
+  const r = wrap(words, px, max, (text, at) => { ctx.font = face(s, at); return ctx.measureText(text).width; }, even);
+  setUp(ctx, s, r.px);
+  return r;
 }
-// A two-word last line reads better than one stray word.
-function balance(ctx, s, px, words, max) {
-  const r = lines(ctx, s, px, words, max);
-  if (r.rows.length < 2 || words.some((w) => w.br)) return r;
-  let best = r;
-  for (let m = max - 60; m > max * 0.5; m -= 40) { const t = lines(ctx, s, r.px, words, m); if (t.rows.length > r.rows.length || t.px !== r.px) break; best = t; }
-  return best;
-}
+const balance = (ctx, s, px, words, max) => lines(ctx, s, px, words, max, true);
 const middle = (y, h) => Math.min(H - h - 20, Math.max(20, y * H - h / 2));
 
 function stroke(ctx, text, x, y, px, outline) {
@@ -69,47 +44,59 @@ function drawHook(ctx, e) {
   rows.forEach((r, i) => { const text = r.words.map((w) => w.text).join(' '); ctx.fillStyle = s.text; stroke(ctx, text, (W - r.width) / 2, top + i * lh + lh / 2 + px * 0.35, px, s.outline); });
 }
 
-function drawCaption(ctx, e, page, active, pop) {
-  const s = CAPTION_STYLES[e.captions.style] || CAPTION_STYLES.pop, tint = e.captions.color;
-  const { rows, px } = balance(ctx, s, s.size * e.captions.size, page.words.map((w) => ({ ...w, text: s.upper ? w.text.toLocaleUpperCase() : w.text })), MAX), lh = px * 1.2, h = lh * rows.length, top = middle(e.captions.y, h);
-  const grow = s.mark === 'none' ? 1 : [0.8, 0.95, 1.06, 1.03, 1.01, 1][Math.min(pop, POP)];
-  ctx.save();
-  ctx.translate(W / 2, top + h / 2); ctx.scale(grow, grow); ctx.translate(-W / 2, -(top + h / 2));
-  setUp(ctx, s, px);
-  let n = 0;
-  const all = rows.flatMap((r, i) => r.words.map((w) => ({ ...w, k: n++, px: (W - r.width) / 2 + w.x, base: top + i * lh + lh / 2 + px * 0.35 })));
-  if (s.mark === 'box') { const w = all[active]; if (w) { ctx.fillStyle = tint; ctx.beginPath(); ctx.roundRect(w.px - px * 0.17, w.base - px * 0.92, w.width + px * 0.34, px * 1.2, px * 0.2); ctx.fill(); } }
-  if (s.mark === 'none') { ctx.shadowColor = 'rgb(0 0 0 / .85)'; ctx.shadowBlur = px * 0.22; ctx.shadowOffsetY = px * 0.04; }
-  // Outlines first, so no word's edge covers its neighbour.
-  if (s.outline) { ctx.strokeStyle = '#000'; ctx.lineWidth = px * s.outline; for (const w of all) if (s.mark !== 'box' || w.k !== active) ctx.strokeText(w.text, w.px, w.base); }
-  for (const w of all) { ctx.fillStyle = w.k === active && s.mark === 'color' ? tint : w.k === active && s.mark === 'box' ? '#111111' : '#ffffff'; ctx.fillText(w.text, w.px, w.base); }
-  ctx.restore();
-}
-
 function drawTag(ctx, e) {
   const s = { font: A, weight: 700 }, { rows, px } = lines(ctx, s, 40, [{ text: e.tag.text.trim() }], MAX);
   ctx.fillStyle = '#fff'; stroke(ctx, rows[0].words[0].text, (W - rows[0].width) / 2, middle(e.tag.y, px) + px * 0.85, px, 0.16);
 }
 
+// The logos of brands, as pictures ready to draw. They come through the app, so the canvas can still be saved.
+const logos = new Map();
+export const logoOf = (brand) => { const l = logos.get(brand?.logo?.file); return l instanceof ImageBitmap ? l : null; };
+export async function loadLogo(brand) {
+  const file = brand?.logo?.file;
+  if (!file) return;
+  if (!logos.has(file)) logos.set(file, window.app.call('brandPicture', file).then((bytes) => createImageBitmap(new Blob([bytes], { type: 'image/png' }))).then((b) => { logos.set(file, b); }, (e) => { logos.delete(file); throw e; }));
+  await logos.get(file);
+}
+export function drawEnd(ctx, e) {
+  [W, H] = dims(e);
+  const l = endLook(e.brand), pic = logoOf(e.brand);
+  ctx.fillStyle = l.back; ctx.fillRect(0, 0, W, H);
+  const t = l.text ? balance(ctx, l, l.px, l.text.split(/\s+/).map((text) => ({ text })), MAX) : null, lh = t ? t.px * l.line : 0, h = (l.logo?.h || 0) + l.gap + (t ? lh * t.rows.length : 0);
+  let y = (H - h) / 2;
+  if (l.logo) { if (pic) ctx.drawImage(pic, (W - l.logo.w) / 2, y, l.logo.w, l.logo.h); y += l.logo.h + l.gap; }
+  if (!t) return;
+  setUp(ctx, l, t.px); ctx.fillStyle = l.ink;
+  t.rows.forEach((r, i) => ctx.fillText(r.words.map((w) => w.text).join(' '), (W - r.width) / 2, y + i * lh + lh / 2 + t.px * 0.35));
+}
+function drawLogo(ctx, e) {
+  const pic = logoOf(e.brand), l = e.brand.logo, b = logoBox(l, [W, H]);
+  if (!pic) return;
+  ctx.save(); ctx.globalAlpha = l.opacity; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(pic, b.x, b.y, b.w, b.h); ctx.restore();
+}
+
 // s comes from state() in short-model.js. pip is where the small facecam sits, for its edge.
 export function drawText(ctx, e, s, pip) {
+  [W, H] = dims(e);
   if (s.pip && pip) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.strokeRect(pip.x, pip.y, pip.w, pip.h); }
   if (e.tag.on && e.tag.text.trim()) drawTag(ctx, e);
-  if (s.page) drawCaption(ctx, e, s.page, s.word, s.pop);
+  if (s.page) drawCaptionOn(ctx, W, H, e.captions, s.page.words, s);
   if (s.hook) drawHook(ctx, e);
+  if (e.brand?.logo) drawLogo(ctx, e);
 }
 
 // Draws one frame of the picture part from the playing video, the way ffmpeg will.
 let small;
 export function drawPicture(ctx, e, part, video) {
-  const sw = video.videoWidth, sh = video.videoHeight;
+  const sw = video.videoWidth, sh = video.videoHeight, [W, H] = dims(e);
   if (!sw) return null;
-  const { blur, items } = boxes(e, part, sw, sh);
+  const { blur, items } = boxes(e, part, sw, sh, video.currentTime);
   if (blur) {
-    small ||= Object.assign(document.createElement('canvas'), { width: 270, height: 480 });
-    const s = boxes({ ...e, layout: 'fill', game: { x: 0.5, y: 0.5, zoom: 1 } }, { zoom: 1 }, sw, sh).items[0].src, c = small.getContext('2d');
+    small ||= document.createElement('canvas');
+    if (small.width !== W / 4 || small.height !== H / 4) { small.width = W / 4; small.height = H / 4; }
+    const s = boxes({ ...e, layout: 'fill', follow: null, game: { x: 0.5, y: 0.5, zoom: 1 } }, { zoom: 1 }, sw, sh).items[0].src, c = small.getContext('2d');
     c.filter = 'blur(10px) brightness(.62)';
-    c.drawImage(video, s.x, s.y, s.w, s.h, -12, -21, 294, 522); // a little oversize, so the blur doesn't fade at the edges
+    c.drawImage(video, s.x, s.y, s.w, s.h, -12, -21, W / 4 + 24, H / 4 + 42); // a little oversize, so the blur doesn't fade at the edges
     ctx.drawImage(small, 0, 0, W, H);
   }
   for (const { src: s, dst: d } of items) ctx.drawImage(video, s.x, s.y, s.w, s.h, d.x, d.y, d.w, d.h);
@@ -118,16 +105,16 @@ export function drawPicture(ctx, e, part, video) {
 
 // Every different text picture for the export, as PNG bytes. send(n, bytes) stores one; resolves with [[n, frames]].
 export async function drawAll(e, words, fps, size, send, { onPercent, stopped }) {
-  await loadFonts();
+  await Promise.all([loadFonts(), loadLogo(e.brand)]);
   const tm = timing(e, fps), runs = overlayRuns(e, words, tm), seen = new Map(), out = [];
   const pgs = e.captions.on ? pages(e, words, tm) : [];
-  const canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext('2d');
+  const canvas = new OffscreenCanvas(...dims(e)), ctx = canvas.getContext('2d');
   for (const [i, r] of runs.entries()) {
     if (stopped()) throw new Error('Stopped.');
     if (!seen.has(r.key)) {
       const s = state(e, tm, pgs, r.t), part = tm.parts.find((p) => r.t < p.at + p.len - 1e-6) || tm.parts.at(-1);
       ctx.reset();
-      drawText(ctx, e, s, boxes(e, part, size.width, size.height).items.find((x) => x.edge)?.dst);
+      if (r.end) drawEnd(ctx, e); else drawText(ctx, e, s, boxes(e, part, size.width, size.height).items.find((x) => x.edge)?.dst);
       seen.set(r.key, seen.size);
       await send(seen.get(r.key), new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
     }

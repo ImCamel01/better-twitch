@@ -14,9 +14,9 @@ const smallest = (l) => [...l].sort((a, b) => (a.codec !== 'h264') - (b.codec !=
 const lookOf = (f) => `${f.height}/${f.fps}/${f.codec}`;
 
 class Recorder extends EventEmitter {
-  constructor({ channel, dir, ytdlp, quality, windowMs, light = false }) {
+  constructor({ channel, dir, ytdlp, quality, windowMs, light = false, source = null }) {
     super();
-    Object.assign(this, { channel, ytdlp, quality, windowMs, light });
+    Object.assign(this, { channel, ytdlp, quality, windowMs, light, source });
     this.dir = path.join(dir, `${channel}-${Date.now()}`);
     this.segments = []; // { n, file, dur, pdt, disc, ad, gen, look, map }
     this.nextN = 0; this.gen = 0; this.dropped = 0; this.bytes = 0;
@@ -51,7 +51,8 @@ class Recorder extends EventEmitter {
   }
 
   async connect() {
-    const { formats } = await this.ytdlp.resolve(`https://www.twitch.tv/${this.channel}`);
+    // source: a site other than Twitch says where its own video is.
+    const formats = this.source ? await this.source() : (await this.ytdlp.resolve(`https://www.twitch.tv/${this.channel}`)).formats;
     this.formats = formats;
     this.format = this.light ? smallest(formats) : YtDlp.pick(formats, this.quality);
     this.gen = this.nextGen = (this.nextGen || 0) + 1; this.seen = new Map();
@@ -75,7 +76,7 @@ class Recorder extends EventEmitter {
       }
       try {
         const res = await fetch(this.format.url, { headers: this.format.headers, signal: AbortSignal.timeout(10000) });
-        if (!res.ok) throw new Error(`Twitch answered ${res.status}.`);
+        if (!res.ok) throw new Error(`The video server answered ${res.status}.`);
         const pl = parseMedia(await res.text(), this.format.url);
         failures = 0;
         this.take(pl);

@@ -22,6 +22,7 @@ function find(name, override) {
 const tools = {
   get ytdlp() { return find('yt-dlp', process.env.BT_YTDLP); },
   get ffmpeg() { return find('ffmpeg', process.env.BT_FFMPEG); },
+  get ffprobe() { return find('ffprobe', process.env.BT_FFPROBE); },
 };
 
 // Runs a program and resolves with its output. onLine sees each output line as it arrives.
@@ -50,4 +51,10 @@ function run(bin, args, { onLine, signal, okCodes = [0] } = {}) {
   });
 }
 
-module.exports = { tools, run };
+// ffmpeg 7 changed how a filter graph is read from a file, and 8 dropped the old way.
+async function graphFromFile() {
+  const { stdout } = await run(tools.ffmpeg, ['-version']);
+  return Number(/version n?(\d+)/.exec(stdout)?.[1]) >= 7 ? '-/filter_complex' : '-filter_complex_script';
+}
+
+module.exports = { tools, run, graphFromFile };

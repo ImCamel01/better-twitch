@@ -1,0 +1,3 @@
+.libshell { height: 100%; }
+.libbody { height: 100%; overflow-y: auto; position: relative; }
+html.popup #root { display: block; } .popup-main { height: 100vh; }

@@ -1,0 +1,9 @@
+.ai-intro { margin: -4px 0 14px; } .ai-accounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; width: 100%; align-items: start; margin-bottom: 14px; }
+.ai-accounts .ai-account { padding: 18px; border-radius: 14px; background: rgb(255 255 255 / .025); box-shadow: inset 0 0 0 1px var(--line); } .ai-accounts .ai-account:has(.ai-on) { background: rgb(255 255 255 / .075); } .ai-account .setting { display: grid; gap: 14px; padding: 0; border: 0; } .ai-account .setting > :last-child:not(:first-child) { justify-self: start; } .ai-account h3 { font-size: 17px; justify-content: space-between; } .ai-mark { display: grid; place-items: center; width: 42px; height: 42px; margin-bottom: 14px; border-radius: 11px; background: var(--raise); }
+.ai-account .auto-connect { padding: 14px 0 0; background: none; box-shadow: none; border-top: 1px solid var(--line); border-radius: 0; } @media (max-width: 1080px) { .ai-accounts { grid-template-columns: minmax(0, 1fr); } }
+.ai-account { width: 100%; } .ai-account .auto-connect { margin: 14px 0; } .ai-account .auto-connect h2 { font-size: 16px; }
+.ai-on, .ai-off { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 550; } .ai-on { color: var(--good); } .ai-off { color: var(--dim); }
+.auto-connect > .row { margin-top: 12px; }
+.ai-welcome { margin: auto; max-width: 420px; padding: 24px; border: 0; border-radius: 16px; background: var(--pop); box-shadow: var(--lift); color: var(--text); } .ai-welcome::backdrop { background: rgb(0 0 0 / .6); } .ai-welcome p { margin: 10px 0 18px; }
+.ai-used { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ai-edited { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; } .ai-progress { width: 260px; margin-top: 6px; }

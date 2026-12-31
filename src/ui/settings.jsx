@@ -6,7 +6,12 @@ import prefs from '../main/prefs.js';
 import naming from '../main/naming.js';
 import { AccountSettings } from './account.jsx';
 import './settings.css';
-import { useEvent, call, useApp } from './lib.jsx';
+import { PresetList } from './auto.jsx';
+import { AiAccounts, GptModels } from './ai.jsx';
+import { call, useApp, useEvent } from './lib.jsx';
+import { Brands } from './brands.jsx';
+import { CaptionPicker } from './caption-picker.jsx';
+import { AutoCaptions } from './auto-captions.jsx';
 import { ACTIONS, KeySettings } from './keys.jsx';
 
 const { PREFS, SECTIONS, check, same } = prefs;
@@ -52,7 +57,18 @@ const Numbers = ({ p, value, save }) => <span className="row wrap">{value.map((n
 
 const Rows = ({ p, value, save }) => <div className="ticks">{p.options.map(([o, l]) => <label key={o} className="check"><input type="checkbox" checked={!value.includes(o)} onChange={(e) => save(e.target.checked ? value.filter((x) => x !== o) : [...value, o])} />{l}</label>)}</div>;
 
+// The usual captions: the style and everything beside it, each its own setting.
+const PARTS = { style: 'captionStyle', font: 'captionFont', text: 'captionText', color: 'captionColor', words: 'captionWords', size: 'captionSize', y: 'captionHeight' }, PERCENT = ['size', 'y'];
+export function UsualCaptions() {
+  const { settings, setSettings } = useApp(), [tried, setTried] = useState(null);
+  const value = { ...Object.fromEntries(Object.entries(PARTS).map(([k, id]) => [k, PERCENT.includes(k) ? settings[id] / 100 : settings[id] || undefined])), ...tried };
+  const set = (look) => { setTried(null); setSettings(Object.fromEntries(Object.entries(look).filter(([k]) => PARTS[k]).map(([k, v]) => [PARTS[k], PERCENT.includes(k) ? Math.round(v * 100) : v ?? '']))); };
+  return <CaptionPicker value={value} pick={(_, look) => set(look)} change={(p, done) => (done ? set(p) : setTried(p))} />;
+}
+
 function Control({ p, value, save }) {
+  if (p.captions) return p.id === 'captionStyle' ? <UsualCaptions /> : <AutoCaptions />;
+  if (p.models) return <GptModels value={value} save={save} label={p.name} />;
   const props = { p, value, save };
   if (p.type === 'switch') return <input type="checkbox" role="switch" className="switch" aria-label={p.name} checked={value} onChange={(e) => save(e.target.checked)} />;
   if (p.type === 'choice') return <Choice {...props} />;
@@ -63,7 +79,7 @@ function Control({ p, value, save }) {
 function Setting({ p }) {
   const { settings, setSettings } = useApp(), value = settings[p.id], save = (v) => setSettings({ [p.id]: v });
   return (
-    <div className={`setting ${['text', 'rows', 'numbers'].includes(p.type) ? 'stacked' : ''}`} data-setting={p.id}>
+    <div className={`setting ${p.captions || (['text', 'rows', 'numbers'].includes(p.type) && !p.models) ? 'stacked' : ''}`} data-setting={p.id}>
       <div><h3>{p.name}{!same(value, p.default) && <button className="plain" onClick={() => save(p.default)} aria-label={`Reset: ${p.name}`}><RotateCcw size={12} />Reset</button>}</h3>{p.help && <p className="dim">{p.help}</p>}</div>
       <Control p={p} value={value} save={save} />
     </div>
@@ -76,18 +92,23 @@ const SAVES = [['clip', '.mp4'], ['vertical', '.mp4'], ['twitchClip', '.mp4'], [
 const Branch = ({ tree }) => <ul>{Object.entries(tree).map(([name, more]) => <li key={name} className={more ? 'folder' : ''}>{name}{more && <Branch tree={more} />}</li>)}</ul>;
 
 function FolderSettings() {
-  const { settings, toast } = useApp(), tree = {};
+  const { settings, toast } = useApp(), tree = {}, [place, setPlace] = useState('');
+  useEffect(() => { call('projectsPlace').then(setPlace, () => {}); }, [settings.projectsDir, settings.clipsDir, settings.folderProject]);
   for (const [kind, ext, suffix] of SAVES) {
     const e = naming.EXAMPLE, facts = { ...e, channel: e.streamer, suffix, ...(['stream', 'part'].includes(kind) && { title: e.stream }) };
     let at = tree;
     for (const f of naming.folders(kind, facts, settings)) at = at[f] ||= {};
     at[naming.fileName(kind, facts, settings) + ext] = null;
   }
-  const ask = (name) => call(name).catch((e) => toast({ text: e.message, bad: true }));
+  if (!settings.projectsDir) tree[naming.folders('project', {}, settings)[0]] = { [naming.fileName('project', { title: 'Heist night best bits' }, settings)]: {} };
+  const ask = (name, ...more) => call(name, ...more).catch((e) => toast({ text: e.message, bad: true }));
   return <>
     <div className="save-place"><h3>Everything is saved in</h3><p className="path">{settings.clipsDir}</p>
       <div className="row wrap"><button className="primary" onClick={() => ask('openClipsFolder')}><FolderOpen size={16} />Open folder</button><button onClick={() => ask('chooseClipsFolder')}>Save somewhere else</button></div>
       <p className="dim">Changes here are for new files. Ones you already have stay where they are, so your library and CapCut projects keep working.</p></div>
+    <div className="save-place"><h3>Editor projects are kept in</h3><p className="path">{place}</p>
+      <div className="row wrap"><button onClick={() => ask('openFolder', { kind: 'project' })}><FolderOpen size={16} />Open folder</button><button onClick={() => ask('chooseProjectsFolder')}>Keep them somewhere else</button>{settings.projectsDir && <button className="ghost" onClick={() => ask('chooseProjectsFolder', true)}>Back to the main folder</button>}</div>
+      <p className="dim">One folder for each project. New ones go here, and the ones you have stay where they are and stay in the list.</p></div>
     <div className="tree"><h3>How it will look</h3><Branch tree={{ [settings.clipsDir.split(/[\\/]/).pop()]: tree }} /></div>
   </>;
 }
@@ -122,8 +143,11 @@ function AppSettings() {
 // component, then what a search should find it by: [name, more words]
 const EXTRA = {
   'Twitch account': [AccountSettings, ['Sign in to Twitch', 'login log out follow import account incognito private mode turbo']],
+  AI: [AiAccounts, ['Connect Claude', 'claude code plan anthropic ai auto clipper sign in connected login'], ['Connect GPT', 'chatgpt plan openai ai auto clipper sign in disconnect connected login account']],
+  'Auto Clipper': [PresetList, ['Your presets', 'auto clipper saved named choices rename delete']],
+  Brands: [Brands, ['Your brands', 'brand kit logo watermark end card outro colors font caption look new brand']],
   Layout: [LayoutSettings, ['Panel sizes', 'resize width height reset']],
-  'Files and folders': [FolderSettings, ['Where files are saved', 'folder location path drive move open clips directory']],
+  'Files and folders': [FolderSettings, ['Where files are saved', 'folder location path drive move open clips directory editor projects']],
   Shortcuts: [KeySettings, ['Keyboard shortcuts', `keys hotkey keybind anywhere ${Object.values(ACTIONS).map((a) => a[1]).join(' ')}`]],
   'The app itself': [AppSettings, ['Show me around', 'tour walkthrough help tutorial'], ['Version', 'update upgrade new release check'], ['Start over with every setting', 'reset default everything']],
 };
@@ -169,7 +193,8 @@ function Found({ q, open }) {
 }
 
 // section: open on this one, for links from other screens: go({ view: 'settings', section: 'Downloads' })
-export function SettingsPage({ section }) {
+export function SettingsPage({ section: asked }) {
+  const section = asked === 'Claude plan' ? 'AI' : asked; // what it was called before
   const { settings } = useApp(), [at, setAt] = useState(FILLED.includes(section) ? section : FILLED[0]), [q, setQ] = useState(''), body = useRef();
   const open = (s) => { setQ(''); setAt(s); };
   useEffect(() => { body.current.scrollTop = 0; }, [at, q]);

@@ -1,7 +1,7 @@
 // New versions come from this project's GitHub releases.
 // Windows downloads them by itself and installs when the app closes. A Mac app that isn't signed by Apple can't replace
 // itself, so there the app only says a new one is out and opens its download.
-const REPO = 'ImCamel01/better-twitch';
+const REPO = 'ImCamel01/harvest';
 const HOURS = 4;
 
 const newer = (a, b) => {
@@ -42,7 +42,7 @@ function updates({ app, shell, on, send }) {
 
   function get() {
     if (state.ready) return updater.quitAndInstall();
-    const file = process.platform === 'darwin' ? `BetterTwitch-Mac-${process.arch}.dmg` : 'BetterTwitch-Windows.exe';
+    const file = process.platform === 'darwin' ? `Harvest-Mac-${process.arch}.dmg` : 'Harvest-Windows.exe';
     return shell.openExternal(`https://github.com/${REPO}/releases/latest/download/${file}`);
   }
 

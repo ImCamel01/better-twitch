@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { call, clockTime, time, useApp, useEvent } from './lib.jsx';
 import { LogInToChat } from './account.jsx';
 
-const COLORS = ['#ff8a7a', '#7fc8a9', '#f0b24a', '#86b6ff', '#d9a0e8', '#7fd1d8', '#e8c07a'];
+const COLORS = ['#ff8a7a', '#7fc8a9', '#ff9f5a', '#8fb4ff', '#d9a0e8', '#7fd1d8', '#e8c07a'];
 const colorOf = (m) => {
   if (!m.color) return COLORS[[...(m.name || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
   // Lift very dark name colours so they stay readable.
@@ -11,7 +11,7 @@ const colorOf = (m) => {
 };
 
 export const Message = memo(function Message({ m, emotes = {}, at, plain }) {
-  const own = Object.fromEntries((m.emotes || []).map((e) => [e.name, `https://static-cdn.jtvnw.net/emoticons/v2/${e.id}/default/dark/2.0`]));
+  const own = Object.fromEntries((m.emotes || []).map((e) => [e.name, e.url || `https://static-cdn.jtvnw.net/emoticons/v2/${e.id}/default/dark/2.0`]));
   return (
     <p className={`msg ${m.deleted ? 'deleted' : ''} ${m.system ? 'system' : ''}`}>
       {at && <time className="num dim">{at} </time>}
@@ -76,10 +76,10 @@ export function Chat({ channel, initial, cutoff, onPick, label }) {
 
   return (
     <aside className="chat">
-      <header className="seg">
+      {channel.startsWith('kick~') ? <h3 className="replay">Kick chat (read only)</h3> : <header className="seg">
         <button aria-pressed={mode === 'read'} onClick={() => setMode('read')}>Chat</button>
         <button aria-pressed={mode === 'talk'} onClick={() => setMode('talk')}>Join in</button>
-      </header>
+      </header>}
       {mode === 'talk'
         ? !account.on ? <LogInToChat /> : <webview src={`https://www.twitch.tv/popout/${channel}/chat?popout=&darkpopout`} partition="persist:twitch" />
         : <>

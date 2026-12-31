@@ -1,7 +1,7 @@
 {
-  "name": "better-twitch",
-  "productName": "Better Twitch",
-  "version": "0.6.0",
+  "name": "harvest",
+  "productName": "Harvest",
+  "version": "0.19.0",
   "description": "Live Twitch player, clipper and clip library.",
   "author": "ImCamel01",
   "private": true,
@@ -10,7 +10,7 @@
     "setup": "node scripts/fetch-tools.mjs",
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
-    "dist": "npm run setup && npm run build && electron-builder"
+    "dist": "npm run setup && npm run build && node scripts/build-editor.mjs && electron-builder"
   },
   "build": {
     "appId": "io.github.imcamel01.bettertwitch",
@@ -28,6 +28,17 @@
       {
         "from": "bin/${os}-${arch}",
         "to": "bin"
+      },
+      {
+        "from": "editor/runtime/node_modules",
+        "to": "editor/node_modules",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "editor/runtime/library-mirror",
+        "to": "editor/library-mirror"
       },
       {
         "from": "LICENSE",
@@ -54,15 +65,15 @@
       "node_modules/sherpa-onnx*/**"
     ],
     "dmg": {
-      "artifactName": "BetterTwitch-Mac-${arch}.${ext}"
+      "artifactName": "Harvest-Mac-${arch}.${ext}"
     },
     "nsis": {
-      "artifactName": "BetterTwitch-Windows.${ext}"
+      "artifactName": "Harvest-Windows.${ext}"
     },
     "publish": {
       "provider": "github",
       "owner": "ImCamel01",
-      "repo": "better-twitch"
+      "repo": "harvest"
     }
   },
   "devDependencies": {
@@ -71,6 +82,7 @@
     "@fontsource/anton": "^6.0.0",
     "@fontsource/bangers": "^6.0.0",
     "@fontsource/luckiest-guy": "^6.0.0",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
@@ -81,12 +93,13 @@
     "react-dom": "^19.3.1"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11",
-    "sherpa-onnx-node": "^2.0.4"
+    "@fontsource-variable/mona-sans": "6.0.2",
+    "sherpa-onnx-node": "^2.0.4",
+    "electron-updater": "^6.8.11"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ImCamel01/better-twitch.git"
+    "url": "https://github.com/ImCamel01/harvest.git"
   }
 }

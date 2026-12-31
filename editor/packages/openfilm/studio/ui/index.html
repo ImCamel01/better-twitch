@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clip Editor</title>
+<script>
+  /* Set the choice and the current color before the first paint, as in the desktop shell. */
+  (function () {
+    var mode;
+    try { mode = localStorage.getItem('openfilm.theme'); } catch (e) {}
+    if (mode !== 'light' && mode !== 'dark') mode = 'system';
+    document.documentElement.dataset.themeMode = mode;
+    document.documentElement.dataset.theme = mode === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : mode;
+  })();
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

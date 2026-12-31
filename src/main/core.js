@@ -9,6 +9,7 @@ const { Recorder } = require('./recorder');
 const { ChatFeed } = require('./chat');
 const { Vod } = require('./vod');
 const { VodChat } = require('./vod-chat');
+const { pastAccess } = require('./past-access');
 const { YtDlp } = require('./ytdlp');
 const { Twitch } = require('./gql');
 const { Library } = require('./library');
@@ -23,19 +24,32 @@ const prefs = require('./prefs');
 const { Tracker, momentsApi, LIGHT_WINDOW } = require('./tracker');
 const { fileFor, release } = require('./saves');
 const { shortsApi } = require('./shorts');
+const { autoApi } = require('./auto');
+const { agentFor, aiApi, gptFor } = require('./ai');
+const { importsApi } = require('./imports');
+const { editorApi } = require('./editor');
+const { brandsApi } = require('./brands');
+const { captionsApi } = require('./captions-api');
 const { Account, accountApi } = require('./account');
+const { Projects } = require('./projects');
 const { clean, day, parseLink } = require('./names');
+const kickVod = require('./kick-vod');
+const { Kick, KickChat, kickApi, parseKickLink, isKick, SLUG, slugOf, clipHost } = require('./kick');
 
 // What the app remembers by itself. Everything people choose on the Settings page is listed in prefs.js.
-const REMEMBERED = { keys: {}, globalClip: '', toured: [], follows: [], pinned: [], scouts: [], mode: null, cams: {}, volume: 0.7, muted: false };
+const REMEMBERED = { keys: {}, globalClip: '', toured: [], follows: [], pinned: [], scouts: [], mode: null, cams: {}, autoPresets: [], brands: [], captionPresets: [], captionFavs: [], projectsDir: '', projectPlaces: [], projectFolders: [], projectIn: {}, tallDone: [], volume: 0.7, muted: false };
 const FROM_SCREENS = ['keys', 'toured', 'cams', 'volume', 'muted']; // the rest have their own calls
 
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 3600)}h${pad(Math.floor(s / 60) % 60)}m${pad(s % 60)}s`; };
-const login = (s) => { const l = String(s).toLowerCase(); if (!/^[a-z0-9_]{2,25}$/.test(l)) throw new Error('That is not a Twitch channel name.'); return l; };
+const login = (s) => {
+  const l = String(s).toLowerCase();
+  if (isKick(l) ? !SLUG.test(slugOf(l)) : !/^[a-z0-9_]{2,25}$/.test(l)) throw new Error(`That is not a ${isKick(l) ? 'Kick' : 'Twitch'} channel name.`);
+  return l;
+};
 
 class Core extends EventEmitter {
-  constructor({ dataDir, clipsDir, trash }) {
+  constructor({ dataDir, clipsDir, trash, kickFetch, keys }) {
     super();
     this.setMaxListeners(50);
     fs.mkdirSync(dataDir, { recursive: true });
@@ -47,17 +61,24 @@ class Core extends EventEmitter {
     this.settingsFile = path.join(dataDir, 'settings.json');
     let saved = {};
     try { saved = JSON.parse(fs.readFileSync(this.settingsFile, 'utf8')); } catch {}
+    if (saved.autoCaptionsOn === false) { saved.autoCaptionStyle ??= 'off'; delete saved.autoCaptionsOn; } // was a switch before 0.14
+    // Library, Editor and Auto Clipper were one part of the app before 0.18, with a setting for which came first.
+    if (saved.openEditorOn) { if (saved.startApp === 'editor') saved.startApp = saved.openEditorOn; delete saved.openEditorOn; }
     this.settings = { ...REMEMBERED, clipsDir, ...saved, ...prefs.defaults(), ...prefs.valid(saved) };
     cutter.setQuality(this.settings.encodeQuality);
     this.library = new Library(path.join(dataDir, 'library.db'));
     this.ytdlp = new YtDlp(dataDir);
     this.twitch = new Twitch();
+    this.kick = new Kick(kickFetch);
     this.recorders = new Map(); this.chats = new Map(); this.vods = new Map();
-    this.info = new Map(); this.lingers = new Map(); this.downloads = new Map();
+    this.info = new Map(); this.past = new Map(); this.lingers = new Map(); this.downloads = new Map();
     this.watching = null;
     this.tracker = new Tracker(this);
     this.account = new Account(this); // which mode the app is in, and everything a Twitch account adds
-    Object.assign(this.api, libraryApi(this), downloadsApi(this), shortsApi(this), studioApi(this), momentsApi(this), accountApi(this));
+    this.projects = new Projects(this);
+    this.gpt = keys ? gptFor(this, keys) : null; // needs Electron's safe storage
+    this.gptAgent = this.gpt && agentFor(this);
+    Object.assign(this.api, libraryApi(this), importsApi(this), downloadsApi(this), shortsApi(this), aiApi(this), autoApi(this), brandsApi(this), captionsApi(this), editorApi(this), studioApi(this), momentsApi(this), accountApi(this), kickApi(this));
   }
 
   async start() {
@@ -78,8 +99,14 @@ class Core extends EventEmitter {
     if (this.account.stale()) this.account.load();
     if (!names.length) return this.send('channels', []);
     try {
-      const list = await this.twitch.channels(names);
+      // One site being down or slow must not hide who is live on the other.
+      const twitch = names.filter((n) => !isKick(n));
+      const [a, b] = await Promise.all([
+        twitch.length ? this.twitch.channels(twitch).catch((e) => { this.send('channels-error', e.message); return null; }) : [],
+        Promise.all(names.filter(isKick).map((n) => this.kick.channel(n).catch(() => this.info.get(n) || null))),
+      ]);
       if (turn !== this.account.turn) return; // the mode changed while Twitch was answering
+      const list = [...(a || [...this.info.values()].filter((c) => !isKick(c.login))), ...b.filter(Boolean)];
       for (const c of list) {
         const before = this.info.get(c.login);
         this.info.set(c.login, c);
@@ -98,10 +125,12 @@ class Core extends EventEmitter {
     if (old && !['error', 'ended'].includes(old.status)) { if (old.light && !light) this.upgrade(name); return old; }
     if (old) this.drop(name);
     const windowMs = light ? LIGHT_WINDOW : this.settings.bufferMinutes * 60000;
-    const rec = new Recorder({ channel: name, dir: this.bufferDir, ytdlp: this.ytdlp, windowMs, quality: this.quality(name), light });
+    const kick = isKick(name);
+    const rec = new Recorder({ channel: name, dir: this.bufferDir, ytdlp: this.ytdlp, windowMs, quality: this.quality(name), light,
+      source: kick ? () => this.kick.formats(name) : null });
     this.recorders.set(name, rec);
     rec.on('status', (s) => this.send('recorder', s));
-    const chat = new ChatFeed(name, { keepMs: windowMs });
+    const chat = kick ? new KickChat(name, { keepMs: windowMs, kick: this.kick }) : new ChatFeed(name, { keepMs: windowMs });
     this.chats.set(name, chat);
     chat.on('message', (m) => { if (this.watching === name) this.send('chat', { channel: name, message: m }); });
     chat.on('clear', (who) => this.send('chat-clear', { channel: name, login: who }));
@@ -151,7 +180,7 @@ class Core extends EventEmitter {
   }
 
   async withTmp(fn) {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'better-twitch-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'harvest-'));
     try { return await fn(dir); } finally { await fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
   }
 
@@ -178,11 +207,12 @@ class Core extends EventEmitter {
       return this.settings;
     },
 
-    open: async (text) => {
-      const link = parseLink(text);
+    // site: which half of the app is asking, so a bare name is searched there.
+    open: async (text, site) => {
+      const link = parseKickLink(text) || parseLink(text);
       if (link) return link;
       const q = text.trim();
-      if (/^https?:/.test(q)) throw new Error('Paste a Twitch channel, video or clip link.');
+      if (/^https?:/.test(q)) throw new Error(site === 'kick' ? 'Paste a Kick channel or clip link.' : 'Paste a Twitch channel, video or clip link.');
       return { kind: 'search', q };
     },
     search: (q) => this.twitch.search(q),
@@ -192,12 +222,22 @@ class Core extends EventEmitter {
 
     channel: async (name) => {
       name = login(name);
-      const c = await this.twitch.channel(name);
+      const c = isKick(name) ? await this.kick.channel(name) : await this.twitch.channel(name);
       if (c) this.info.set(name, c);
       return c;
     },
-    videos: (name) => this.twitch.videos(login(name)),
-    clips: (name, period) => this.twitch.clips(login(name), period),
+    videos: (name) => (isKick(name) ? kickVod.videos(this.kick, login(name)) : this.twitch.videos(login(name))),
+    // Whether you can go back to the start of the stream that's on now: { state, id }. Kept a while, since the watch screen asks again and again.
+    pastStream: async (name) => {
+      name = login(name);
+      const key = [name, this.info.get(name)?.live?.id, this.account.turn].join(), had = this.past.get(key);
+      if (had && Date.now() - had.at < (had.state === 'open' ? 10 : 1) * 60000) return had;
+      const got = await (isKick(name) ? kickVod.past(this.kick, name) : pastAccess(name, this.twitch.token)).catch(() => ({ state: 'unknown' }));
+      const now = { at: Date.now(), ...got };
+      this.past.set(key, now);
+      return now;
+    },
+    clips: (name, period) => (isKick(name) ? this.kick.clips(login(name), period) : this.twitch.clips(login(name), period)),
 
     follow: (name, on) => {
       name = login(name);
@@ -242,9 +282,15 @@ class Core extends EventEmitter {
       return all.filter((m) => m.ts <= before).slice(-count);
     },
     openVod: async (id, quality) => {
-      if (!/^\d+$/.test(id)) throw new Error('That is not a Twitch video.');
+      const kick = kickVod.isKickVod(id);
+      if (!kick && !/^\d+$/.test(id)) throw new Error('That is not a Twitch video.');
       let v = this.vods.get(id);
-      if (!v) { v = new Vod({ id, ytdlp: this.ytdlp }); await v.open(); v.chat = new VodChat({ id, duration: v.duration }); this.vods.set(id, v); }
+      if (!v) {
+        v = kick ? new kickVod.KickVod({ id, kick: this.kick }) : new Vod({ id, ytdlp: this.ytdlp });
+        await v.open();
+        v.chat = kick ? new kickVod.KickVodChat({ id, duration: v.duration, kick: this.kick, channelId: v.channelId, startedAt: v.meta.startedAt }) : new VodChat({ id, duration: v.duration });
+        this.vods.set(id, v);
+      }
       if (quality) await v.setQuality(quality); else await v.refresh().catch(() => {});
       v.chat.duration = v.duration;
       return { url: `${this.base}/vod/${id}/index.m3u8`, ...v.describe() };

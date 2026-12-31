@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronLeft, Clapperboard, Ear, EarOff, ExternalLink, FolderOpen, GripVertical, Pause, Pencil, Play, Plus, Scissors, Search, Smartphone, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowRight, ChevronLeft, Ear, EarOff, ExternalLink, FolderOpen, GripVertical, Pause, Pencil, Play, Plus, Scissors, Search, Smartphone, Trash2, Undo2, X } from 'lucide-react';
 import { call, clamp, date, size as bytes, time, useApp, useEvent, useKeys } from './lib.jsx';
 import { H, LAYOUTS, MIN, NEEDS_CAM, W, bleeped, boxes, isSwear, layoutOf, lookOf, pages, retype, setSwears, split, state, tidy, tighten, timing, toOut } from '../main/short-model.js';
-import { CAPTION_STYLES, COLORS, HOOK_STYLES, drawPicture, drawText, loadFonts } from './short-draw.js';
+import { COLORS, HOOK_STYLES, drawPicture, drawText, loadFonts } from './short-draw.js';
+import { autoKey, clickKey } from '../main/caption-presets.js';
+import { CaptionPicker, sampleWords } from './caption-picker.jsx';
 import { active, addShorts, stopShort, useJobs } from './short-queue.js';
 import '@fontsource-variable/montserrat/wght.css';
 import { Place } from './place.jsx';
@@ -31,7 +33,7 @@ function LayoutIcon({ k }) {
 }
 
 // The original picture, with the facecam box (yellow) and the part of the gameplay in use (white).
-function Source({ edit, part, size, change, children, drawing, setDrawing }) {
+export function Source({ edit, part, size, change, children, drawing, setDrawing }) {
   const ref = useRef(), drag = useRef(), [draft, setDraft] = useState(null);
   const at = (e) => { const r = ref.current.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; };
   const layout = layoutOf(edit, part), show = boxes(edit, part, size.width, size.height), main = show.items.find((i) => !i.cam);
@@ -137,7 +139,9 @@ export function Shorts({ clip: id, onClose }) {
       if (NEEDS_CAM.includes(x.edit.layout) && !x.edit.cam) setDrawing(true);
       if (!x.words && x.ready && x.edit.captions.on && x.prefs.autoCaptions) listen(); // it's quick and stays on this computer
     }, (e) => here.current && setMissing(e.message));
-    return () => { here.current = false; flush(); };
+    // Closing the vertical window doesn't take the screen down first, so save on the way out too.
+    window.addEventListener('beforeunload', flush);
+    return () => { here.current = false; window.removeEventListener('beforeunload', flush); flush(); };
   }, [id]);
   useEvent('short-listen', (d) => { if (d.id === id && listening) setListening({ percent: d.percent }); });
   useEvent('speech', (d) => { if (listening && ['download', 'unpack'].includes(d.state)) setListening({ percent: d.percent || 0, model: true, total: d.total }); });
@@ -161,6 +165,8 @@ export function Shorts({ clip: id, onClose }) {
   const edit = doc?.edit, words = doc?.words, fps = s?.fps || 60;
   const tm = useMemo(() => edit && timing(edit, fps), [edit?.parts, fps]);
   const pgs = useMemo(() => (edit?.captions.on && words ? pages(edit, words, tm) : []), [edit, words, tm]);
+  // The caption on screen, whose key word can be clicked.
+  const line = pgs.find((p) => now >= p.from && now < p.to) || pgs[0], auto = autoKey(edit?.captions.style);
   live.current = { edit, words, tm, pgs, prefs: prefsRef.current };
   const on = Math.min(sel, (edit?.parts.length || 1) - 1), part = edit?.parts[on];
   // The remembered facecam box follows this streamer to the next clip.
@@ -280,10 +286,7 @@ export function Shorts({ clip: id, onClose }) {
           {tab === 'captions' && <>
             <Check on={edit.captions.on} onChange={(v) => cap({ on: v })}>Show captions</Check>
             {edit.captions.on && <>
-              <div className="styles">{Object.entries(CAPTION_STYLES).map(([k, c]) => <button key={k} aria-pressed={edit.captions.style === k} style={{ fontFamily: c.font, fontWeight: c.weight, textTransform: c.upper ? 'uppercase' : 'none' }} onClick={() => cap({ style: k })}>{c.name}</button>)}</div>
-              {CAPTION_STYLES[edit.captions.style]?.mark !== 'none' && <div className="row colors" role="group" aria-label="Color of the spoken word">{COLORS.map((c) => <button key={c} aria-label={c} aria-pressed={edit.captions.color === c} style={{ background: c }} onClick={() => cap({ color: c })} />)}</div>}
-              <Slider label="Size" min={0.6} max={1.6} value={edit.captions.size} onChange={(size) => cap({ size }, 'size')} />
-              <Slider label="Words at once" min={1} max={8} step={1} value={edit.captions.words} show={String} onChange={(n) => cap({ words: n }, 'words')} />
+              <CaptionPicker value={edit.captions} words={sampleWords(words)} pick={(_, look) => cap(look)} change={(p, done) => cap(p, done ? undefined : Object.keys(p)[0])} line={line && { words: line.words, auto, toggle: (n) => push(() => ({ words: clickKey(words, line.words, n, auto) })) }} />
               <h3>Words</h3>
               {listening ? <div className="wait"><p>{listening.model ? (listening.percent >= 100 ? 'Unpacking the caption model' : 'Downloading the caption model, one time only') : 'Listening to the clip'}</p><progress max="100" value={listening.percent} /></div>
                 : words ? <><Words edit={edit} words={words} tm={tm} now={now} marks={audioMarks} seek={seekWord} setWords={(w) => push(() => ({ words: w }))} /><button className="ghost" onClick={listen}>Start over from the sound</button></>
@@ -324,7 +327,7 @@ export function Shorts({ clip: id, onClose }) {
           <select value={part.speed} aria-label="Speed of this piece" onChange={(e) => setPart({ speed: Number(e.target.value) })}>{[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => <option key={n} value={n}>{n === 1 ? 'Normal speed' : `${n}x speed`}</option>)}</select>
           <Check on={safe} onChange={setSafe}>Show what TikTok covers</Check>
         </div>
-        <p className="dim">Drag the yellow ends to make it shorter. To cut something out of the middle, split before and after it, then remove that piece.</p>
+        <p className="dim">Drag the gold ends to make it shorter. To cut something out of the middle, split before and after it, then remove that piece.</p>
         <Timeline clip={clip} edit={edit} words={words} base={base} video={video} change={change} sel={on} />
       </footer>
     </div>
@@ -345,33 +348,13 @@ const SAYS = { waiting: 'Waiting', model: 'Downloading the caption model', liste
 let inView = null; // the export whose result is already on screen
 export function ShortsQueue() {
   const jobs = useJobs(), { toast, go } = useApp(), [open, setOpen] = useState(true), was = useRef(new Map());
-  useEffect(() => { for (const j of jobs) { if (j.state === 'failed' && was.current.get(j.id) !== 'failed') toast({ text: `"${j.title}" didn't export. ${j.error}`, bad: true }); if (j.state === 'done' && was.current.get(j.id) !== 'done' && inView !== j.id) toast({ text: 'Vertical clip saved', go: { view: 'verticals', id: j.vertical } }); was.current.set(j.id, j.state); } }, [jobs]);
+  useEffect(() => { for (const j of jobs) { if (j.state === 'failed' && was.current.get(j.id) !== 'failed') toast({ text: `"${j.title}" didn't export. ${j.error}`, bad: true }); if (j.state === 'done' && was.current.get(j.id) !== 'done' && inView !== j.id) toast({ text: `Saved "${j.title}" to your Library`, go: { view: 'verticals', id: j.vertical }, goText: 'Watch it' }); was.current.set(j.id, j.state); } }, [jobs]);
   const left = jobs.filter(active);
   if (!left.length) return null;
-  return <section className="shortq" aria-label="Vertical clips being made">
-    <header><button className="plain grow" aria-expanded={open} onClick={() => setOpen(!open)}><strong>Making {plural(left.length, 'vertical clip')}</strong></button><button className="ghost" onClick={() => go({ view: 'verticals' })}>See all</button></header>
+  return <section className="shortq" aria-label="Videos being made">
+    <header><button className="plain grow" aria-expanded={open} onClick={() => setOpen(!open)}><strong>Making {plural(left.length, 'video')}</strong></button><button className="ghost" onClick={() => go({ view: 'verticals' })}>See all</button></header>
     {open && <ul>{left.map((j) => <li key={j.id}><div className="grow"><p>{j.title}</p>{j.state !== 'waiting' && <progress max="100" value={j.percent} aria-label={SAYS[j.state]} />}<p className="dim">{SAYS[j.state]}</p></div><button className="icon ghost" onClick={() => stopShort(j.id)} aria-label={`Stop ${j.title}`}><X size={16} /></button></li>)}</ul>}
   </section>;
-}
-
-// Many clips at once, from the library's selection bar.
-export function MakeVerticals({ clips, onClose }) {
-  const { settings } = useApp(), [prefs, setPrefs] = useState(null), [look, setLook] = useState('last'), [captions, setCaptions] = useState(true), [hook, setHook] = useState(true), ref = useRef();
-  useEffect(() => { ref.current.showModal(); call('shortPrefs').then(setPrefs); }, []);
-  const chosen = look === 'last' ? null : prefs?.saved[Number(look)]?.look;
-  const noCam = clips.filter((c) => !settings.cams[c.login] && NEEDS_CAM.includes((chosen || prefs?.streamers[c.login] || prefs?.last || { layout: 'split' }).layout));
-  const noHook = clips.filter((c) => !c.hook).length;
-  const go = () => { addShorts(clips.map((c) => ({ clip: c.id, title: c.title, look: chosen, captions, hook }))); onClose(true); };
-  return <dialog ref={ref} className="many" onClose={() => onClose()} onKeyDown={(e) => e.stopPropagation()} aria-label="Make vertical clips">
-    <h2>Make {plural(clips.length, 'vertical clip')}</h2>
-    <label className="field"><span>Look</span><select value={look} onChange={(e) => setLook(e.target.value)}><option value="last">What each streamer had last</option>{prefs?.saved.map((x, i) => <option key={x.name} value={i}>{x.name}</option>)}</select></label>
-    <Check on={captions} onChange={setCaptions}>Add captions</Check>
-    <Check on={hook} onChange={setHook}>Show each clip's hook</Check>
-    {hook && noHook > 0 && <p className="dim">{noHook === clips.length ? 'None of these have' : `${plural(noHook, 'clip')} without`} a hook, so no hook shows there.</p>}
-    {noCam.length > 0 && <p className="note">No facecam box yet for {[...new Set(noCam.map((c) => c.channel || 'some clips'))].join(', ')}. Those come out as the full frame on a blurred background. Open one clip and draw the box to fix that.</p>}
-    <p className="dim">Clips you already edited keep their edit.</p>
-    <div className="row"><button className="primary" onClick={go}>Make them</button><button onClick={() => onClose()}>Cancel</button></div>
-  </dialog>;
 }
 
 const FILES = window.app.platform === 'darwin' ? 'Finder' : 'its folder';
@@ -382,19 +365,19 @@ function Finished({ v, fresh, onDelete }) {
   const { base, toast, go } = useApp(), [busy, setBusy] = useState(false);
   const capcut = async () => { setBusy(true); try { const name = await call('sendToCapCut', [v.id]); toast({ text: `Made the CapCut project "${name}". Click it on CapCut's home screen.` }); } catch (e) { fail(toast)(e); } setBusy(false); };
   const Act = ({ icon: I, title, children, ...p }) => <button className="act" {...p}><I size={20} /><span><strong>{title}</strong><span className="dim">{children}</span></span></button>;
-  return <div className="finished">
-    <div className="screen">{v.missing ? <p className="dim">The file was moved or deleted.</p> : <video src={`${base}/vertical/${v.id}`} controls autoPlay loop playsInline />}</div>
+  return <div className="finished" data-tall={!(v.width >= v.height)}>
+    <div className="screen" style={v.width > v.height ? { height: 'auto', width: '100%', aspectRatio: `${v.width}/${v.height}` } : v.width === v.height ? { height: 'auto', width: '100%', aspectRatio: '1' } : undefined}>{v.missing ? <p className="dim">The file was moved or deleted.</p> : <video src={`${base}/vertical/${v.id}`} controls autoPlay loop playsInline />}</div>
     <div className="about-it">
-      {fresh && <p className="ok">Your vertical clip is ready</p>}
+      {fresh && <p className="ok">Your video is ready</p>}
       <h1>{v.title}</h1>
       <p className="dim">{[v.channel, date(v.at), time(v.duration), bytes(v.size)].filter(Boolean).join(', ')}</p>
       <div className="where"><p className="dim">Saved here</p><Place file={v.file} /><p className="dim path">{v.file.split(/[\\/]/).at(-1)}</p></div>
       {!v.missing && <>
         <Act icon={FolderOpen} title={`Show in ${FILES}`} onClick={() => call('revealFile', v.file).catch(fail(toast))}>Opens the folder with this video selected.</Act>
         <Act icon={GripVertical} title="Drag it out" draggable onDragStart={(e) => { e.preventDefault(); window.app.drag([v.file]); }} onClick={() => toast({ text: 'Hold and drag this onto the app or page you want the video in.' })}>Hold this and drop it on an editor, Discord or an upload page.</Act>
-        {window.app.platform === 'darwin' && <Act icon={Clapperboard} title="Send to CapCut" disabled={busy} onClick={capcut}>Makes a CapCut project with this video in it.</Act>}
+        {window.app.platform === 'darwin' && <Act icon={ExternalLink} title="Send to CapCut" disabled={busy} onClick={capcut}>Makes a CapCut project with this video in it.</Act>}
         <div className="post-it"><strong>Post it</strong><span className="dim">Opens the site in your browser. Drag the video in.</span><div className="row">{POST.map(([n, url]) => <button key={n} onClick={() => call('openExternal', url).catch(fail(toast))}>{n}<ExternalLink size={14} /></button>)}</div></div></>}
-      <div className="row wrap">{v.source && <button className="ghost" onClick={() => go({ view: 'short', clip: v.source })}><Pencil size={16} />Change it and make a new one</button>}{onDelete && <button className="ghost danger" onClick={onDelete}><Trash2 size={16} />Delete</button>}</div>
+      <div className="row wrap">{v.source && <button className="ghost" onClick={() => go({ view: 'short', clip: v.source, video: v.id })}><Pencil size={16} />Change it and make a new one</button>}{onDelete && <button className="ghost danger" onClick={onDelete}><Trash2 size={16} />Delete</button>}</div>
     </div>
   </div>;
 }
@@ -412,43 +395,28 @@ function Making({ job, onBack }) {
   const { go } = useApp(), [list, load] = useVerticals(), v = list?.find((x) => x.id === job.vertical);
   useEffect(() => { if (job.vertical) load(); }, [job.vertical]);
   useEffect(() => { inView = job.id; return () => { inView = null; }; }, [job.id]);
-  if (job.state === 'done') return <div className="shorts verticals"><header><button className="ghost" onClick={onBack}><ChevronLeft size={18} />Back to editing</button><span className="grow" /><button onClick={() => go({ view: 'verticals' })}><Smartphone size={16} />All vertical clips</button><button className="primary" onClick={() => go({ view: 'verticals', id: 'new' })}><Plus size={16} />Make another</button></header>{v && <Finished v={v} fresh />}</div>;
+  if (job.state === 'done') return <div className="shorts verticals"><header><button className="ghost" onClick={onBack}><ChevronLeft size={18} />Back to editing</button><span className="grow" /><button onClick={() => go({ view: 'verticals' })}><Smartphone size={16} />All finished videos</button><button className="primary" onClick={() => go({ view: 'library' })}><Plus size={16} />Make another</button></header>{v && <Finished v={v} fresh />}</div>;
   const stages = ['listening', 'drawing', 'rendering'], n = stages.indexOf(job.state === 'model' ? 'listening' : job.state), done = job.state === 'waiting' ? 0 : n === 2 ? 25 + job.percent * 0.75 : n === 1 ? job.percent * 0.25 : 0;
-  return <div className="shorts gone"><h1>Making your vertical clip</h1><progress max="100" value={done} aria-label="Progress" /><p className="dim">{job.state === 'waiting' ? 'Waiting for the one before it' : SAYS[job.state]}. You can leave this page, it keeps going.</p><div className="row"><button onClick={() => go({ view: 'verticals' })}>Go to vertical clips</button><button className="ghost" onClick={onBack}>Stop and go back</button></div></div>;
+  return <div className="shorts gone"><h1>Making your video</h1><progress max="100" value={done} aria-label="Progress" /><p className="dim">{job.state === 'waiting' ? 'Waiting for the one before it' : SAYS[job.state]}. You can leave this page, it keeps going.</p><div className="row"><button onClick={() => go({ view: 'verticals' })}>Go to finished videos</button><button className="ghost" onClick={onBack}>Stop and go back</button></div></div>;
 }
 
-// Step one of making a vertical: which clip?
-function PickClip({ onClose }) {
-  const { base, go, toast } = useApp(), [clips, setClips] = useState(null), [q, setQ] = useState(''), [sel, setSel] = useState([]), [many, setMany] = useState(false);
-  useEffect(() => { const t = setTimeout(() => call('clipList', { q, status: 'active' }).then(setClips, fail(toast)), q ? 150 : 0); return () => clearTimeout(t); }, [q]);
-  const known = useRef(new Map()); clips?.forEach((c) => known.current.set(c.id, c));
-  const start = () => (sel.length > 1 ? setMany(true) : go({ view: 'short', clip: sel[0] }, true));
-  return <div className="verticals pick"><header><button className="ghost" onClick={onClose}><ChevronLeft size={18} />Back</button><div className="grow"><h1>Which clip?</h1><p className="dim">Click the one you want to make vertical. Pick several to make them all at once.</p></div><label className="search"><Search size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your clips" aria-label="Search your clips" /></label></header>
-    <div className="scroll">{clips && !clips.length ? <div className="empty"><h3>{q ? 'No clips match' : 'No saved clips yet'}</h3><p>{q ? 'Try a different word.' : 'Open a stream and clip something first. It shows up here right away.'}</p>{!q && <button className="primary" onClick={() => go({ view: 'home' })}>Find a stream</button>}</div>
-      : <div className="grid">{clips?.slice(0, 200).map((c) => { const n = sel.indexOf(c.id); return <button key={c.id} className="choice" aria-pressed={n >= 0} onDoubleClick={() => go({ view: 'short', clip: c.id }, true)} onClick={() => setSel(n >= 0 ? sel.filter((x) => x !== c.id) : [...sel, c.id])}><span className="shot" style={{ backgroundImage: `url(${base}/thumb/${c.id})` }}><span className="num dur">{time(c.duration)}</span></span><strong>{c.title}</strong><span className="dim">{[c.channel, date(c.created_at)].filter(Boolean).join(', ')}</span></button>; })}</div>}</div>
-    {sel.length > 0 && <footer><strong className="grow">{sel.length === 1 ? known.current.get(sel[0])?.title : `${sel.length} clips picked`}</strong><button className="ghost" onClick={() => setSel([])}>Clear</button><button className="primary" onClick={start}>{sel.length === 1 ? 'Edit this clip' : `Make ${sel.length} vertical clips`}<ArrowRight size={16} /></button></footer>}
-    {many && <MakeVerticals clips={sel.map((x) => known.current.get(x))} onClose={(went) => { setMany(false); if (went) onClose(); }} />}
-  </div>;
-}
-
-// The page in the sidebar: everything finished, everything being made, and the way to start.
-// id: a finished vertical to open, or 'new' to pick a clip for the next one.
+// Library > Finished videos: everything finished and everything being made.
+// id: a finished video to open.
 export function Verticals({ id }) {
   const { base, go, toast } = useApp(), [list, load] = useVerticals(), making = useJobs().filter(active), [sure, setSure] = useState(null);
-  useEffect(() => { if (id && id !== 'new' && list && !list.some((v) => v.id === id)) load(); }, [id]);
+  useEffect(() => { if (id && list && !list.some((v) => v.id === id)) load(); }, [id]);
   const home = () => go({ view: 'verticals' }, true), v = id && list?.find((x) => x.id === id);
-  const drop = (x) => call('verticalDelete', x.id).then(() => { toast({ text: 'Vertical clip moved to the trash' }); setSure(null); if (id) home(); }, fail(toast));
-  if (id === 'new') return <PickClip onClose={home} />;
-  const Start = () => <button className="primary big-start" onClick={() => go({ view: 'verticals', id: 'new' })}><Plus size={20} />Make a vertical clip</button>;
-  const ask = sure && <Confirm title="Delete this vertical clip?" onYes={() => drop(sure)} onNo={() => setSure(null)}>The video file goes to the trash. The clip it came from stays in your library.</Confirm>;
-  if (v) return <div className="verticals one"><header><button className="ghost" onClick={home}><ChevronLeft size={18} />Vertical clips</button><span className="grow" /></header><Finished v={v} onDelete={() => setSure(v)} />{ask}</div>;
+  const drop = (x) => call('verticalDelete', x.id).then(() => { toast({ text: 'Video moved to the trash' }); setSure(null); if (id) home(); }, fail(toast));
+    const Start = () => <button onClick={() => go({ view: 'auto' })}><Scissors size={16} />Auto Clipper</button>;
+  const ask = sure && <Confirm title="Delete this video?" onYes={() => drop(sure)} onNo={() => setSure(null)}>The video file goes to the trash. The clip it came from stays in your library.</Confirm>;
+  if (v) return <div className="verticals one"><header><button className="ghost" onClick={home}><ChevronLeft size={18} />Finished videos</button><span className="grow" /></header><Finished v={v} onDelete={() => setSure(v)} />{ask}</div>;
   if (!list) return <div className="verticals" />;
-  return <div className="verticals"><header><div className="grow"><h1>Vertical clips</h1><p className="dim">Tall videos ready for TikTok, Shorts and Reels. Every one you make lands here.</p></div>{(list.length > 0 || making.length > 0) && <Start />}</header>
+  return <div className="verticals"><header><div className="grow"><h1>Finished videos</h1><p className="dim">Ready for TikTok, Shorts and Reels. What you save in the Auto Clipper lands here. Videos saved from the Editor are under Clips.</p></div>{(list.length > 0 || making.length > 0) && <Start />}</header>
     <div className="scroll">
       {making.length > 0 && <section className="making"><h2>Being made now</h2>{making.map((j) => <div key={j.id} className="row"><div className="grow"><p>{j.title}</p><progress max="100" value={j.state === 'waiting' ? 0 : j.percent} aria-label={SAYS[j.state]} /></div><span className="dim">{SAYS[j.state]}</span><button className="ghost" onClick={() => stopShort(j.id)}>Stop</button></div>)}</section>}
-      {!list.length && !making.length && <div className="first"><ol>{[['Pick a clip', 'Any clip in your library.'], ['Set it up', 'Facecam, captions and a hook. A preview shows exactly how it will look.'], ['Get your video', 'It lands on this page, ready to post, drag out or send to CapCut.']].map(([t, d], i) => <li key={t}><b className="num">{i + 1}</b><strong>{t}</strong><span className="dim">{d}</span></li>)}</ol><Start /></div>}
+      {!list.length && !making.length && <div className="first"><ol>{[['Pick a clip', 'Any clip in your library.'], ['Press Auto clip', 'The AI picks the best parts and cuts them.'], ['Save the ones you like', 'They land on this page, ready to post, drag out or send to CapCut.']].map(([t, d], i) => <li key={t}><b className="num">{i + 1}</b><strong>{t}</strong><span className="dim">{d}</span></li>)}</ol><Start /></div>}
       {list.length > 0 && <div className="tall">{list.map((x) => <article key={x.id}>
-        <button className="shot916" style={{ backgroundImage: `url(${base}/thumb/${x.id})` }} onClick={() => go({ view: 'verticals', id: x.id })} aria-label={`Watch ${x.title}`}><i><Play size={22} fill="currentColor" /></i><span className="num dur">{x.missing ? 'File missing' : time(x.duration)}</span></button>
+        <button className="shot916" style={{ backgroundImage: `url(${base}/thumb/${x.id})`, backgroundSize: x.width >= x.height ? 'contain' : undefined }} onClick={() => go({ view: 'verticals', id: x.id })} aria-label={`Watch ${x.title}`}><i><Play size={22} fill="currentColor" /></i><span className="num dur">{x.missing ? 'File missing' : time(x.duration)}</span></button>
         <strong title={x.title}>{x.title}</strong><p className="dim">{[x.channel, date(x.at)].filter(Boolean).join(', ')}</p>
         <div className="row"><button disabled={x.missing} draggable={!x.missing} onDragStart={(e) => { e.preventDefault(); window.app.drag([x.file]); }} onClick={() => call('revealFile', x.file).catch(fail(toast))} title="Click to show the file, or drag this into another app"><FolderOpen size={16} />Show file</button><button className="icon ghost" onClick={() => setSure(x)} aria-label={`Delete ${x.title}`}><Trash2 size={16} /></button></div>
       </article>)}</div>}

@@ -43,9 +43,10 @@ function noticeOf(t) {
 }
 
 class ChatFeed extends EventEmitter {
-  constructor(channel, { keepMs = 2 * 3600e3 } = {}) {
+  constructor(channel, opts = {}) {
     super();
-    this.channel = channel; this.keepMs = keepMs;
+    const { keepMs = 2 * 3600e3 } = opts;
+    this.channel = channel; this.keepMs = keepMs; this.opts = opts;
     this.messages = []; this.buckets = new Map();
     this.next = 1; this.retry = 1000; this.startedAt = Date.now();
     this.connect();

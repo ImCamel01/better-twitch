@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Check, HatGlasses, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { PREFS } from '../main/prefs.js';
 import { Avatar, Empty, call, count, date, time, useApp, useLoad } from './lib.jsx';
-import { LiveCard, ago } from './home.jsx';
+import { LeadCard, LiveCard, ago } from './home.jsx';
+import { Missed, useMissed } from './missed.jsx';
 import './account.css';
 
 const pref = (id) => PREFS.find((p) => p.id === id);
@@ -17,13 +18,14 @@ const readable = (hex) => {
 
 // Who counts as followed right now. In incognito that's only the app's own list.
 export function useFollows() {
-  const { channels, settings, account, recording } = useApp();
+  const { channels, settings, account, recording, space } = useApp(), kick = space === 'kick';
   return useMemo(() => {
     const app = new Set(settings.follows), twitch = new Set(account.on ? account.follows : []), extra = new Set([...recording, ...settings.pinned]);
-    const mine = channels.filter((c) => app.has(c.login) || twitch.has(c.login));
-    const rail = channels.filter((c) => app.has(c.login) || extra.has(c.login) || (twitch.has(c.login) && (settings.railAccount === 'all' || (settings.railAccount === 'live' && c.live))));
+    const here = channels.filter((c) => (c.site === 'kick') === kick);
+    const mine = here.filter((c) => app.has(c.login) || twitch.has(c.login));
+    const rail = here.filter((c) => app.has(c.login) || extra.has(c.login) || (twitch.has(c.login) && (settings.railAccount === 'all' || (settings.railAccount === 'live' && c.live))));
     return { app, twitch, mine, rail, live: mine.filter((c) => c.live), off: mine.filter((c) => !c.live) };
-  }, [channels, settings.follows, settings.pinned, settings.railAccount, account, recording]);
+  }, [channels, settings.follows, settings.pinned, settings.railAccount, account, recording, kick]);
 }
 
 function useMode() {
@@ -113,9 +115,11 @@ const SORT = {
 };
 const recentFirst = (a, b) => new Date(b.lastStreamAt || 0) - new Date(a.lastStreamAt || 0);
 
-function LiveWall({ list, more = 12 }) {
+export function LiveWall({ list, more = 12 }) {
   const [all, setAll] = useState(false), shown = all ? list : list.slice(0, more);
-  return <><div className={`wall n${Math.min(shown.length, 3)}`}>{shown.map((c, i) => <LiveCard key={c.login} c={c} lead={i === 0} />)}</div>
+  const missed = useMissed(), some = missed.list.length > 0, beside = some ? 0 : 2, [first, ...rest] = shown;
+  return <><div className={`wall ${some || rest.length ? '' : 'alone'}`}><LeadCard key={first.login} c={first} />{some ? <Missed got={missed} /> : rest.length > 0 && <div className="beside">{rest.slice(0, beside).map((c) => <LiveCard key={c.login} c={c} />)}</div>}</div>
+    {rest.length > beside && <div className="grid wide">{rest.slice(beside).map((c) => <LiveCard key={c.login} c={c} />)}</div>}
     {list.length > shown.length && <button className="fit" onClick={() => setAll(true)}>Show all {list.length} live</button>}</>;
 }
 
@@ -185,12 +189,14 @@ const Part = ({ children }) => children || null;
 
 // ---------- home, incognito ----------
 
-export function IncognitoHome({ popular }) {
+// top: the biggest streams, for when nobody in the list is live.
+export function IncognitoHome({ popular, top }) {
   const { account } = useApp(), { to, busy } = useMode(), { live, off } = useFollows();
   return <>
-    <header className="me hidden"><HatGlasses size={40} strokeWidth={1.5} /><div className="grow"><h1>You're incognito</h1><p>{account.expired ? 'Twitch signed you out, so your account is not being used. Log in again to get your streamers back.' : 'No Twitch account is being used. Log in to see your own streamers here instead.'}</p></div>
-      <button className="primary" disabled={busy} onClick={() => to('account')}><ArrowLeftRight size={16} />{account.hasLogin ? 'Use my account' : 'Log in to Twitch'}</button></header>
-    {live.length > 0 && <section><h2>Live now, from your list in this app</h2><LiveWall list={[...live].sort(SORT.viewers)} /></section>}
+    <header className="me hidden"><HatGlasses size={20} /><div className="grow"><h1>You're incognito</h1><p>{account.expired ? 'Twitch signed you out, so your account is not being used. Log in again to get your streamers back.' : 'No Twitch account is being used. Log in to see your own streamers here instead.'}</p></div>
+      <button className="ghost" disabled={busy} onClick={() => to('account')}><ArrowLeftRight size={16} />{account.hasLogin ? 'Use my account' : 'Log in to Twitch'}</button></header>
+    {!live.length && top?.length > 0 && <LiveWall list={top.slice(0, 1)} />}
+    {live.length > 0 && <section aria-label="Live now, from your list in this app"><LiveWall list={[...live].sort(SORT.viewers)} /></section>}
     {popular}
     {off.length > 0 && <Offline title="Not live, from your list in this app" list={[...off].sort(recentFirst)} />}
   </>;

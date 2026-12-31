@@ -11,7 +11,9 @@ const { Finds } = require('./finds');
 const { VodFinder } = require('./vod-finder');
 const { Series, row, inOrder, loudRow, viewerRow, ranked } = require('./series');
 const { fileFor } = require('./saves');
+const { isKickVod, madeClips: kickClips } = require('./kick-vod');
 const { clean } = require('./names');
+const { isKick, slugOf, SLUG } = require('./kick');
 
 const LIGHT_WINDOW = 10 * 60000;
 // The streamers being followed. Everything a person can set is in prefs-moments.js.
@@ -144,14 +146,16 @@ class Tracker {
   madeBy(video, fresh = 60000) {
     const c = this.clips.get(video);
     if (c && Date.now() - c.at < fresh) return c.list;
-    const last = c?.list || Promise.resolve([]), list = this.core.twitch.madeClips(video).catch(() => last);
+    const last = c?.list || Promise.resolve([]), list = (isKickVod(video) ? kickClips(this.core.kick, video) : this.core.twitch.madeClips(video)).catch(() => last);
     this.clips.set(video, { at: Date.now(), list });
     return list;
   }
   async madeLive(t) {
+    if (t.name.startsWith('kick~')) return [];
     if (!t.archive || Date.now() - t.archiveAt > 10 * 60000) { t.archiveAt = Date.now(); t.archive = this.core.twitch.archiveOf(t.name).catch(() => null); }
     const a = await t.archive;
-    return a ? (await this.madeBy(a.id)).map((c) => ({ ...c, at: a.startedAt + c.offset * 1000 })) : [];
+    // Past streams start about 3 s after the time Twitch gives for the stream, and the recorder knows the real one.
+    return a ? (await this.madeBy(a.id)).map((c) => ({ ...c, at: (t.rec.epoch ?? a.startedAt) + c.offset * 1000 })) : [];
   }
 
   async activity({ login, vod }) {
@@ -234,13 +238,18 @@ const momentsApi = (core) => {
   return {
     activity: (ref) => tracker.activity(ref),
     vodMoments: (id) => tracker.vod(id)?.result() ?? null,
+    // What viewers already clipped from a past stream: ready at once, unlike reading the chat.
+    vodClips: async (id) => [...await (isKickVod(id) ? tracker.madeBy(id, 300000) : core.twitch.madeClips(id))].sort((a, b) => b.views - a.views),
     radar: () => tracker.radar(),
     finds: (filter) => tracker.finds.list(filter),
     findClip: (id, cut) => tracker.clip(id, cut),
+    // How busy chat was across each saved video, for a small graph.
+    findCurves: (ids) => Object.fromEntries((ids || []).slice(0, 20).map((id) => tracker.finds.raw(id)).filter((r) => r?.file_start && r.duration > 0).map((r) => { const n = new Array(44).fill(0); for (const m of JSON.parse(r.chat || '[]')) { const i = Math.floor(((m.t - r.file_start) / (r.duration * 1000)) * 44); if (i >= 0 && i < 44) n[i]++; } return [r.id, n]; })),
     findState: (ids, state) => { if (!['new', 'passed', 'clipped'].includes(state)) throw new Error('Unknown state.'); for (const id of ids) tracker.finds.set(id, { state }); core.send('find', {}); },
     scout: (name, on) => {
       name = String(name).toLowerCase().trim();
-      if (!/^[a-z0-9_]{2,25}$/.test(name)) throw new Error('That is not a Twitch channel name.');
+      const kick = isKick(name);
+      if (kick ? !SLUG.test(slugOf(name)) : !/^[a-z0-9_]{2,25}$/.test(name)) throw new Error(`That is not a ${kick ? 'Kick' : 'Twitch'} channel name.`);
       const set = new Set(core.settings.scouts);
       if (on && !set.has(name) && set.size >= core.settings.momentStreams) throw new Error(`You set Moment finder to follow up to ${core.settings.momentStreams} streamers at once. You can raise that in Settings.`);
       on ? set.add(name) : set.delete(name);

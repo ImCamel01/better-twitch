@@ -1,11 +1,11 @@
 // The labeled activity view under the player: one named row per signal, all on the same clock.
 // Rows come from the engine's `activity` call and are drawn by their `draw` kind, so a new signal shows up here by itself.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Info, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronDown, ChevronUp, Info, ZoomIn, ZoomOut, SlidersHorizontal } from 'lucide-react';
 import { call, clamp, count, heatColor, time, useApp, useStored } from './lib.jsx';
 
 // Checked for colour blindness on the row background. Every row is also named, so colour never has to carry it alone.
-const COLORS = { funny: '#d18a1e', hype: '#d65d8c', shock: '#2f9bd0', viewers: '#c3ccd2', chatters: '#2aa37f', messages: '#a06ee0', loudness: '#7fae3c', subs: '#b98a62', clips: '#dfe6ea', raids: '#dfe6ea', spikes: '#ff6a4d', cuts: '#ffd34e' };
+const COLORS = { funny: '#ff9f5a', hype: '#ff6f9c', shock: '#5cc8f2', viewers: '#d3d2d8', chatters: '#46c7a8', messages: '#a58bff', loudness: '#8fce6a', subs: '#d0a27c', clips: '#e6e4e1', raids: '#e6e4e1', spikes: '#ff5b4d', cuts: '#ffc53d' };
 const SPARE = ['#7a86f0', '#2aa37f', '#a06ee0', '#d18a1e', '#2f9bd0', '#d65d8c'];
 const colorOf = (r, i) => COLORS[r.id] || (r.draw === 'spans' ? '#8596a2' : SPARE[i % SPARE.length]);
 const TALL = { spikes: 62, area: 28, bars: 28, dots: 22, spans: 22, cuts: 22 };
@@ -42,7 +42,7 @@ function draw(g, rows, w, from, to) {
   let y = RULER;
   for (const r of rows) {
     const h = r.h, pad = 4, base = y + h - pad, room = h - pad * 2 - (r.draw === 'spikes' ? 18 : 0);
-    g.strokeStyle = '#26313a'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(w, y + 0.5); g.stroke();
+    g.strokeStyle = '#2f2f34'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(w, y + 0.5); g.stroke();
     if (r.counts?.length) {
       const top = r.top || Math.max(1, ...r.counts.filter((n) => n != null)), px = (r.step / span) * w, size = r.draw === 'bars' ? Math.max(3, px) : Math.max(2, Math.min(px, 6));
       const bins = [];
@@ -59,25 +59,25 @@ function draw(g, rows, w, from, to) {
         for (const p of parts) {
           if (r.draw === 'spikes') for (let i = 0; i < p.length; i++) {
             const over = p[i][2] >= (r.line ?? Infinity);
-            g.fillStyle = over ? heatColor(0.45 + 0.55 * Math.min(1, p[i][2] / top)) : '#2b3a46';
+            g.fillStyle = over ? heatColor(0.45 + 0.55 * Math.min(1, p[i][2] / top)) : '#3a3a40';
             g.fillRect(p[i][0] - size / 2, p[i][1], size + 0.5, base - p[i][1]);
           } else { g.fillStyle = r.color; g.globalAlpha = 0.22; g.beginPath(); g.moveTo(p[0][0], base); p.forEach(([a, b]) => g.lineTo(a, b)); g.lineTo(p.at(-1)[0], base); g.fill(); g.globalAlpha = 1; }
           g.strokeStyle = r.draw === 'spikes' ? '#e8edf0' : r.color; g.lineWidth = r.draw === 'spikes' ? 1.25 : 1.75; g.lineJoin = 'round';
           g.beginPath(); p.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.stroke();
         }
-        if (r.draw === 'spikes' && r.line) { g.strokeStyle = '#7d8e99'; g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, yOf(r.line)); g.lineTo(w, yOf(r.line)); g.stroke(); g.setLineDash([]); }
+        if (r.draw === 'spikes' && r.line) { g.strokeStyle = '#8d8c94'; g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, yOf(r.line)); g.lineTo(w, yOf(r.line)); g.stroke(); g.setLineDash([]); }
       }
     } else if (r.draw === 'dots') {
       for (const d of r.items) { const cx = x(d.at); if (cx < -8 || cx > w + 8) continue; g.fillStyle = r.color; g.globalAlpha = 0.5 + 0.5 * (d.size ?? 1); g.beginPath(); g.arc(cx, y + h / 2, 2.5 + 3 * (d.size ?? 0.5), 0, 7); g.fill(); g.globalAlpha = 1; }
     } else if (r.draw === 'spans' || r.draw === 'cuts') {
-      g.font = '12px "Archivo Variable", sans-serif'; g.textBaseline = 'middle';
+      g.font = '12px "Mona Sans Variable", sans-serif'; g.textBaseline = 'middle';
       for (const s of r.items) {
         if (s.mark) { const cx = x(s.at); g.fillStyle = r.color; g.beginPath(); g.moveTo(cx, y + 5); g.lineTo(cx + 5, y + h / 2); g.lineTo(cx, y + h - 5); g.lineTo(cx - 5, y + h / 2); g.fill(); continue; }
         const a = Math.max(0, x(s.at)), b = Math.min(w, x(s.end ?? to)), bw = Math.max(3, b - a - 1);
         if (b < 0 || a > w) continue;
         const text = r.id === 'category';
         if (s.draft) { g.strokeStyle = r.color; g.lineWidth = 1.5; g.setLineDash([3, 2]); g.strokeRect(a + 1, y + 5, Math.max(3, bw - 2), h - 10); g.setLineDash([]); }
-        else { g.fillStyle = r.draw === 'cuts' ? r.color : text ? '#2b3a46' : r.id === 'muted' ? '#b3432f' : '#5d6e7a'; g.fillRect(a, y + 4, bw, h - 8); }
+        else { g.fillStyle = r.draw === 'cuts' ? r.color : text ? '#3a3a40' : r.id === 'muted' ? '#b3432f' : '#66656d'; g.fillRect(a, y + 4, bw, h - 8); }
         if (text && bw > 34) { g.save(); g.beginPath(); g.rect(a, y, bw - 4, h); g.clip(); g.fillStyle = '#e8edf0'; g.fillText(s.label, a + 7, y + h / 2 + 0.5); g.restore(); }
       }
     }
@@ -101,7 +101,8 @@ export function useWidth() {
 // from, to, now, range: the player's own units (ms). zero: where the clock reads 0:00.
 export function Activity({ rows: given, from, to, now, zero, range, label, frames, live, mini, picked, pending, onSeek, onSelect, onPick, onClip }) {
   const { settings, setSettings } = useApp(), hidden = settings.hiddenRows, setHidden = (hiddenRows) => setSettings({ hiddenRows });
-  const [small, setSmall] = useStored('activity.small', false);
+  const [small, setSmall] = useStored('activity.small', false), [picking, setPicking] = useState(false);
+  useEffect(() => { if (!picking) return; const away = (e) => { if (!e.target.closest?.('.rowpick')) setPicking(false); }; document.addEventListener('pointerdown', away); return () => document.removeEventListener('pointerdown', away); }, [picking]);
   const [box, width] = useWidth(), canvas = useRef(), still = useRef(), drag = useRef(null);
   const [zoom, setZoom] = useState(null), [hover, setHover] = useState(null), [sweep, setSweep] = useState(null), [seen, setSeen] = useState(false);
   const full = [from, to];
@@ -189,11 +190,11 @@ export function Activity({ rows: given, from, to, now, zero, range, label, frame
   return (
     <section className={`activity ${mini ? 'mini' : ''}`} aria-label="Activity timeline">
       {!mini && <header>
-        {!small && <div className="chips" role="group" aria-label="Rows to show"><span>Show</span>{all.filter((r) => r.draw !== 'spikes').map((r) => (
-          <button key={r.id} aria-pressed={!hidden.includes(r.id)} title={r.help} onClick={() => setHidden(hidden.includes(r.id) ? hidden.filter((h) => h !== r.id) : [...hidden, r.id])}><i style={{ background: r.color }} />{r.label}</button>))}</div>}
-        {small && <span className="grow" />}
-        <button className="tiny" onClick={() => scale(1.8)} disabled={!zoom} title="Or pinch, or hold Control and scroll"><ZoomOut size={15} />Zoom out</button>
-        <button className="tiny" onClick={() => scale(0.5)} title="Or pinch, or hold Control and scroll"><ZoomIn size={15} />Zoom in</button>
+        <span className="grow" />
+        {!small && <div className="rowpick"><button className="tiny" aria-expanded={picking} onClick={() => setPicking(!picking)}><SlidersHorizontal size={15} />Rows</button>{picking && <div className="chips" role="group" aria-label="Rows to show">{all.filter((r) => r.draw !== 'spikes').map((r) => (
+          <button key={r.id} aria-pressed={!hidden.includes(r.id)} title={r.help} onClick={() => setHidden(hidden.includes(r.id) ? hidden.filter((h) => h !== r.id) : [...hidden, r.id])}><i style={{ background: r.color }} />{r.label}</button>))}</div>}</div>}
+        <button className="tiny" onClick={() => scale(1.8)} disabled={!zoom} title="Or pinch, or hold Control and scroll"><ZoomOut size={15} /><span>Zoom out</span></button>
+        <button className="tiny" onClick={() => scale(0.5)} title="Or pinch, or hold Control and scroll"><ZoomIn size={15} /><span>Zoom in</span></button>
         {zoom && <button className="tiny" onClick={() => setZoom(null)}>Whole {live ? 'recording' : 'stream'}</button>}
         <button className="tiny" data-rows onClick={() => setSmall(!small)}>{small ? <ChevronDown size={15} /> : <ChevronUp size={15} />}{small ? 'Show all rows' : 'Spikes only'}</button>
       </header>}

@@ -12,5 +12,6 @@ module.exports = [
   { id: 'notify', section: 'Notifications', name: 'When someone you follow goes live', type: 'switch', default: true, words: 'alert online' },
   { id: 'notifyDownloads', section: 'Notifications', name: 'When a download finishes', help: "Only when you're in another program.", type: 'switch', default: true, words: 'alert done' },
   { id: 'notifyClips', section: 'Notifications', name: 'When the anywhere key saves a clip', help: "So you know it worked while you're in a game or your editor.", type: 'switch', default: true, words: 'alert global shortcut' },
-  { id: 'openOn', section: 'The app itself', name: 'Open the app on', type: 'choice', default: 'home', options: [['home', 'Browse'], ['radar', 'Moment finder'], ['library', 'Library'], ['verticals', 'Vertical clips'], ['downloads', 'Downloads']], words: 'start page launch' },
+  { id: 'startApp', section: 'The app itself', name: 'When the app starts, open', help: 'You can always switch at the top left.', type: 'choice', default: 'ask', options: [['ask', 'Ask me every time'], ['twitch', 'Twitch'], ['kick', 'Kick (Beta)'], ['library', 'Library'], ['editor', 'Editor'], ['auto', 'Auto Clipper']], words: 'start screen picker mode launch' },
+  { id: 'openOn', section: 'The app itself', name: 'Open Twitch on', type: 'choice', default: 'home', options: [['home', 'Browse'], ['radar', 'Moment finder']], words: 'start page launch' },
 ];

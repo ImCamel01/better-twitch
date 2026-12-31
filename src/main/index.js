@@ -1,17 +1,22 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, session, Notification, nativeImage, Menu, clipboard, globalShortcut } = require('electron');
+const { app, net, BrowserWindow, ipcMain, shell, dialog, session, Notification, nativeImage, Menu, clipboard, globalShortcut, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { Core } = require('./core');
+const { dataIn, videosIn } = require('./places');
 const saves = require('./saves');
 const capcut = require('./capcut');
 const { updates } = require('./updates');
+const { ClipEditor } = require('./clip-editor');
+const { editorHomeApi } = require('./editor-home');
+const { follow } = require('./follow');
+const { splitDrafts } = require('./split-migrate');
 
-if (process.env.BT_DATA) app.setPath('userData', process.env.BT_DATA);
+app.setPath('userData', process.env.BT_DATA || dataIn(app.getPath('appData')));
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win, core, updater;
+let win, core, updater, pop, popBusy = false;
 const TWITCH = 'persist:twitch';
 
 const readToken = async () => (await session.fromPartition(TWITCH).cookies.get({ url: 'https://www.twitch.tv', name: 'auth-token' }))[0]?.value || null;
@@ -45,7 +50,7 @@ function setGlobalKey(key) {
 }
 
 // Files the window may point at by path: anything in the clips folder, and verticals wherever that folder was when they were made.
-const ours = (f) => path.isAbsolute(String(f)) && (path.resolve(f).startsWith(path.resolve(core.settings.clipsDir) + path.sep) || !!core.isVertical?.(path.resolve(f)));
+const ours = (f) => path.isAbsolute(String(f)) && (path.resolve(f).startsWith(path.resolve(core.settings.clipsDir) + path.sep) || !!core.isVertical?.(path.resolve(f)) || !!core.library.db.prepare("SELECT 1 FROM clips WHERE source = 'file' AND file = ?").get(path.resolve(f)));
 
 const show = (file) => {
   if (!fs.existsSync(file)) throw new Error('That file isn\'t there anymore. It was moved, renamed or deleted outside the app.');
@@ -78,27 +83,53 @@ const shellApi = {
     return name;
   },
   openClipsFolder: () => shellApi.openFolder(),
+  editPickMusic: async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], title: 'Pick a song', filters: [{ name: 'Sound', extensions: ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac'] }] });
+    if (r.canceled) return null;
+    core.musicPicked(r.filePaths[0]);
+    return { file: r.filePaths[0], name: path.basename(r.filePaths[0]) };
+  },
+  // The person's own videos, for the Auto Clipper. They are used where they are.
+  importPick: async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], title: 'Choose videos', buttonLabel: 'Choose', filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi', 'ts', 'mts', 'm2ts', 'flv', 'wmv', 'mpg', 'mpeg', '3gp', 'ogv'] }, { name: 'All files', extensions: ['*'] }] });
+    return r.canceled ? { clips: [], bad: [] } : core.api.clipImport(r.filePaths);
+  },
+  brandPickLogo: async (id) => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], title: 'Pick your logo', filters: [{ name: 'PNG picture', extensions: ['png'] }] });
+    return r.canceled ? null : core.brandLogo(id, r.filePaths[0]);
+  },
   chooseClipsFolder: async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: path.dirname(core.settings.clipsDir) });
     if (!r.canceled) { core.settings.clipsDir = saves.rootIn(r.filePaths[0]); core.save(); }
     return core.settings;
   },
   openExternal: (url) => { if (/^https:\/\//.test(url)) return shell.openExternal(url); },
-  zoom: (f) => win.webContents.setZoomFactor(Math.min(1.5, Math.max(0.7, Number(f) || 1))),
+  zoom: (f) => {
+    const z = Math.min(1.5, Math.max(0.7, Number(f) || 1));
+    win.webContents.setZoomFactor(z);
+    // The window's own buttons don't grow with the page, so keep them in the middle of the 44 px bar.
+    if (process.platform === 'darwin') win.setWindowButtonPosition({ x: 16, y: Math.round((44 * z - 14) / 2) });
+  },
   copy: (text) => clipboard.writeText(String(text)),
   fullscreen: (on) => win.setFullScreen(on),
 };
 
 app.whenReady().then(async () => {
-  core = new Core({ dataDir: app.getPath('userData'), clipsDir: path.join(app.getPath('videos'), 'Better Twitch'), trash: (f) => shell.trashItem(f) });
+  // Before anything opens the database. If it can't be done, everything stays as it was and it is tried again next time.
+  try { splitDrafts(app.getPath('userData')); } catch (e) { console.error('moving drafts', e); }
+  core = new Core({ dataDir: app.getPath('userData'), clipsDir: videosIn(app.getPath('videos')), trash: (f) => shell.trashItem(f),
+    // Kick turns away plain Node requests, so ask the way the window's own browser does. Never with cookies or a sign-in.
+    kickFetch: (url, o) => net.fetch(url, { ...o, credentials: 'omit' }),
+    // For the ChatGPT sign-in: kept with the computer's own key store, and done in the user's usual browser.
+    keys: { canSeal: () => safeStorage.isEncryptionAvailable(), seal: (s) => safeStorage.encryptString(s), open: (b) => safeStorage.decryptString(b), browser: (url) => shell.openExternal(url) } });
   core.setToken(await readToken());
   await core.start();
   setGlobalKey(core.settings.globalClip);
   updater = updates({ app, shell, on: () => core.settings.autoUpdate, send: (m) => { if (win && !win.isDestroyed()) win.webContents.send('event', m); } });
 
   win = new BrowserWindow({
-    width: 1480, height: 900, minWidth: 940, minHeight: 600, backgroundColor: '#12181d', title: 'Better Twitch',
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default', trafficLightPosition: { x: 16, y: 16 },
+    width: 1480, height: 900, minWidth: 1100, minHeight: 700, backgroundColor: '#161618', title: 'Harvest',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default', trafficLightPosition: { x: 16, y: 17 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, webviewTag: true, backgroundThrottling: false },
   });
 
@@ -113,6 +144,7 @@ app.whenReady().then(async () => {
 
   core.on('event', (m) => {
     if (!win.isDestroyed()) win.webContents.send('event', m);
+    if (pop && !pop.isDestroyed()) pop.webContents.send('event', m);
     if (m.type === 'alert' && Notification.isSupported() && !win.isFocused()) {
       const n = new Notification({ title: m.data.title, body: m.data.body });
       n.on('click', () => { win.show(); win.webContents.send('event', { type: 'open', data: m.data.route }); });
@@ -130,7 +162,10 @@ app.whenReady().then(async () => {
     }
   });
 
-  const mine = (e) => e.senderFrame === win.webContents.mainFrame;
+  core.follow = follow;
+  editor = new ClipEditor({ core, window: () => win });
+  Object.assign(shellApi, editor.api(), editorHomeApi(editor));
+  const mine = (e) => e.senderFrame === win.webContents.mainFrame || (!!pop && !pop.isDestroyed() && e.senderFrame === pop.webContents.mainFrame);
   ipcMain.handle('call', async (e, name, args) => {
     if (!mine(e)) return { error: 'Not allowed.' };
     const fn = Object.hasOwn(shellApi, name) ? shellApi[name] : Object.hasOwn(core.api, name) ? core.api[name] : null;
@@ -139,7 +174,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.on('drag', (e, ids) => {
     if (!mine(e)) return;
-    const files = ids.map((id) => core.library.get(id)?.file || core.vertical?.(id)?.file || (ours(id) && path.resolve(id))).filter((f) => f && fs.existsSync(f));
+    const files = require('./imports').dragFiles(core, ids, ours);
     if (!files.length) return;
     const thumb = nativeImage.createFromPath(path.join(core.thumbDir, `${ids[0]}.jpg`));
     e.sender.startDrag({ files, file: files[0], icon: thumb.isEmpty() ? nativeImage.createEmpty() : thumb.resize({ width: 120 }) });
@@ -151,15 +186,18 @@ app.whenReady().then(async () => {
     { label: 'View', submenu: [{ role: 'togglefullscreen' }, { role: 'toggleDevTools' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }] },
     { role: 'windowMenu' },
   ]));
+  for (const [e, on] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(e, () => win.webContents.send('event', { type: 'fullscreen', data: on }));
+  win.on('closed', () => app.quit());
   win.loadFile(path.join(__dirname, '../../dist/index.html'));
 });
 
+let editor;
 app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
 app.on('window-all-closed', () => app.quit());
 let stopping = false;
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('before-quit', (e) => {
   if (stopping || !core) return;
-  e.preventDefault(); stopping = true;
+  e.preventDefault(); stopping = true; editor?.stop();
   Promise.race([core.stop(), new Promise((r) => setTimeout(r, 4000))]).finally(() => app.quit());
 });

@@ -1,0 +1,572 @@
+{
+  "version": 1,
+  "groups": {
+    "sticker": [
+      {
+        "id": "stream",
+        "name": {
+          "en": "Stream"
+        }
+      }
+    ]
+  },
+  "items": [
+    {
+      "id": "text/text",
+      "cat": "text",
+      "group": "basic",
+      "name": {
+        "en": "Default text",
+        "zh-CN": "默认文本",
+        "ja": "デフォルトテキスト",
+        "ko": "기본 텍스트",
+        "es": "Texto"
+      },
+      "kind": "page",
+      "durationMs": 3000,
+      "src": "text.html",
+      "w": 1600,
+      "h": 260,
+      "fit": 0.14,
+      "about": "A single line of words whose font, size, color, style, entrance, loop and exit can all be changed. For any title, caption or label.",
+      "tags": [
+        "title",
+        "subtitle",
+        "minimal"
+      ]
+    },
+    {
+      "id": "text/motions/in-none",
+      "cat": "text",
+      "group": "in",
+      "name": {
+        "en": "None",
+        "zh-CN": "无",
+        "ja": "なし",
+        "ko": "없음",
+        "es": "Ninguna"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--in": "none",
+        "--in-time": "0.6s"
+      },
+      "about": "Text appears at once with no entrance animation. For plain captions that should not move.",
+      "tags": [
+        "minimal",
+        "subtitle"
+      ]
+    },
+    {
+      "id": "text/motions/loop-none",
+      "cat": "text",
+      "group": "loop",
+      "name": {
+        "en": "None",
+        "zh-CN": "无",
+        "ja": "なし",
+        "ko": "없음",
+        "es": "Ninguna"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--loop": "none"
+      },
+      "about": "Text stays still while it shows, with no looping movement. For plain, steady captions.",
+      "tags": [
+        "minimal",
+        "subtitle"
+      ]
+    },
+    {
+      "id": "text/motions/out-none",
+      "cat": "text",
+      "group": "out",
+      "name": {
+        "en": "None",
+        "zh-CN": "无",
+        "ja": "なし",
+        "ko": "없음",
+        "es": "Ninguna"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--out": "none",
+        "--out-time": "0.5s"
+      },
+      "about": "Text disappears at once at the end with no exit animation. For plain captions that cut away.",
+      "tags": [
+        "minimal",
+        "subtitle"
+      ]
+    },
+    {
+      "id": "text/motions/in-pop",
+      "cat": "text",
+      "group": "in",
+      "name": {
+        "en": "Pop in"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--in": "pop",
+        "--in-time": "0.5s"
+      },
+      "about": "The words pop up a little past their size and settle.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/in-rise",
+      "cat": "text",
+      "group": "in",
+      "name": {
+        "en": "Rise"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--in": "rise",
+        "--in-time": "0.5s"
+      },
+      "about": "The words come up from below.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/in-stamp",
+      "cat": "text",
+      "group": "in",
+      "name": {
+        "en": "Stamp"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--in": "stamp",
+        "--in-time": "0.4s"
+      },
+      "about": "The words land like a stamp.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/in-bounce-in",
+      "cat": "text",
+      "group": "in",
+      "name": {
+        "en": "Bounce in"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--in": "bounce-in",
+        "--in-time": "0.7s"
+      },
+      "about": "The words drop in and bounce.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/in-type",
+      "cat": "text",
+      "group": "in",
+      "name": {
+        "en": "Type"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--in": "type",
+        "--in-time": "1s"
+      },
+      "about": "The words are typed out from the left.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/in-slide-left",
+      "cat": "text",
+      "group": "in",
+      "name": {
+        "en": "Slide in"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--in": "slide-left",
+        "--in-time": "0.45s"
+      },
+      "about": "The words slide in from the left.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/loop-pulse",
+      "cat": "text",
+      "group": "loop",
+      "name": {
+        "en": "Pulse"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--loop": "pulse",
+        "--loop-time": "1s"
+      },
+      "about": "The words grow and shrink a little, over and over.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/loop-wiggle",
+      "cat": "text",
+      "group": "loop",
+      "name": {
+        "en": "Wiggle"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--loop": "wiggle",
+        "--loop-time": "0.8s"
+      },
+      "about": "The words rock from side to side.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/loop-shake",
+      "cat": "text",
+      "group": "loop",
+      "name": {
+        "en": "Shake"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--loop": "shake",
+        "--loop-time": "0.4s"
+      },
+      "about": "The words shake.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/out-fade-out",
+      "cat": "text",
+      "group": "out",
+      "name": {
+        "en": "Fade out"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--out": "fade-out",
+        "--out-time": "0.4s"
+      },
+      "about": "The words fade away.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/out-zoom-out",
+      "cat": "text",
+      "group": "out",
+      "name": {
+        "en": "Zoom out"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--out": "zoom-out",
+        "--out-time": "0.4s"
+      },
+      "about": "The words shrink away.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "text/motions/out-wipe-out",
+      "cat": "text",
+      "group": "out",
+      "name": {
+        "en": "Wipe out"
+      },
+      "kind": "textmotion",
+      "vars": {
+        "--out": "wipe-out",
+        "--out-time": "0.5s"
+      },
+      "about": "The words are wiped away to the right.",
+      "tags": [
+        "title",
+        "stream"
+      ]
+    },
+    {
+      "id": "motion/punch-in-in",
+      "cat": "effect",
+      "group": "stream",
+      "slot": "in",
+      "name": {
+        "en": "Punch in"
+      },
+      "kind": "motion",
+      "motion": {
+        "in": {
+          "name": "motion-in-bt-punch-in",
+          "body": "from { scale: 1.35 } to { scale: 1 }",
+          "secs": 0.35,
+          "ease": "cubic-bezier(.2, .9, .3, 1)"
+        }
+      },
+      "about": "The clip starts close and snaps back.",
+      "tags": [
+        "stream"
+      ]
+    },
+    {
+      "id": "motion/slide-up-in",
+      "cat": "effect",
+      "group": "stream",
+      "slot": "in",
+      "name": {
+        "en": "Slide up"
+      },
+      "kind": "motion",
+      "motion": {
+        "in": {
+          "name": "motion-in-bt-slide-up",
+          "body": "from { translate: 0 100vh } to { translate: 0 0 }",
+          "secs": 0.5,
+          "ease": "cubic-bezier(.2, .8, .2, 1)"
+        }
+      },
+      "about": "The clip slides up into place.",
+      "tags": [
+        "stream"
+      ]
+    },
+    {
+      "id": "motion/spin-in-in",
+      "cat": "effect",
+      "group": "stream",
+      "slot": "in",
+      "name": {
+        "en": "Spin in"
+      },
+      "kind": "motion",
+      "motion": {
+        "in": {
+          "name": "motion-in-bt-spin-in",
+          "body": "from { rotate: -90deg; scale: 0 } to { rotate: 0deg; scale: 1 }",
+          "secs": 0.6,
+          "ease": "cubic-bezier(.2, .8, .2, 1)"
+        }
+      },
+      "about": "The clip spins into place.",
+      "tags": [
+        "stream"
+      ]
+    },
+    {
+      "id": "motion/slow-push-loop",
+      "cat": "effect",
+      "group": "stream",
+      "slot": "loop",
+      "name": {
+        "en": "Slow push"
+      },
+      "kind": "motion",
+      "motion": {
+        "loop": {
+          "name": "motion-loop-bt-slow-push",
+          "body": "0% { scale: 1 } 50% { scale: 1.12 } 100% { scale: 1 }",
+          "secs": 10,
+          "ease": "ease-in-out"
+        }
+      },
+      "about": "The clip slowly pushes in and eases back.",
+      "tags": [
+        "stream"
+      ]
+    },
+    {
+      "id": "motion/shake-loop",
+      "cat": "effect",
+      "group": "stream",
+      "slot": "loop",
+      "name": {
+        "en": "Shake"
+      },
+      "kind": "motion",
+      "motion": {
+        "loop": {
+          "name": "motion-loop-bt-shake",
+          "body": "0% { translate: 0 0; scale: 1.05 } 20% { translate: -0.9vw 0.6vh; scale: 1.05 } 40% { translate: 0.8vw -0.7vh; scale: 1.05 } 60% { translate: -0.6vw -0.5vh; scale: 1.05 } 80% { translate: 0.7vw 0.6vh; scale: 1.05 } 100% { translate: 0 0; scale: 1.05 }",
+          "secs": 0.35,
+          "ease": "linear"
+        }
+      },
+      "about": "The clip shakes the whole time.",
+      "tags": [
+        "stream"
+      ]
+    },
+    {
+      "id": "motion/zoom-away-out",
+      "cat": "effect",
+      "group": "stream",
+      "slot": "out",
+      "name": {
+        "en": "Zoom away"
+      },
+      "kind": "motion",
+      "motion": {
+        "out": {
+          "name": "motion-out-bt-zoom-away",
+          "body": "from { scale: 1 } to { scale: 0 }",
+          "secs": 0.45,
+          "ease": "cubic-bezier(.6, 0, .8, .2)"
+        }
+      },
+      "about": "The clip shrinks away.",
+      "tags": [
+        "stream"
+      ]
+    },
+    {
+      "id": "sticker/bt-what",
+      "cat": "sticker",
+      "group": "stream",
+      "name": {
+        "en": "?!"
+      },
+      "kind": "page",
+      "durationMs": 3000,
+      "src": "sticker.html",
+      "w": 512,
+      "h": 512,
+      "idle": "wiggle",
+      "about": "?! sticker for reactions.",
+      "tags": [
+        "reaction",
+        "stream"
+      ],
+      "poster": "sticker/bt-what/poster.png"
+    },
+    {
+      "id": "sticker/bt-w",
+      "cat": "sticker",
+      "group": "stream",
+      "name": {
+        "en": "W"
+      },
+      "kind": "page",
+      "durationMs": 3000,
+      "src": "sticker.html",
+      "w": 512,
+      "h": 512,
+      "idle": "wiggle",
+      "about": "W sticker for reactions.",
+      "tags": [
+        "reaction",
+        "stream"
+      ],
+      "poster": "sticker/bt-w/poster.png"
+    },
+    {
+      "id": "sticker/bt-l",
+      "cat": "sticker",
+      "group": "stream",
+      "name": {
+        "en": "L"
+      },
+      "kind": "page",
+      "durationMs": 3000,
+      "src": "sticker.html",
+      "w": 512,
+      "h": 512,
+      "idle": "wiggle",
+      "about": "L sticker for reactions.",
+      "tags": [
+        "reaction",
+        "stream"
+      ],
+      "poster": "sticker/bt-l/poster.png"
+    },
+    {
+      "id": "sticker/bt-bruh",
+      "cat": "sticker",
+      "group": "stream",
+      "name": {
+        "en": "BRUH"
+      },
+      "kind": "page",
+      "durationMs": 3000,
+      "src": "sticker.html",
+      "w": 512,
+      "h": 512,
+      "idle": "wiggle",
+      "about": "BRUH sticker for reactions.",
+      "tags": [
+        "reaction",
+        "stream"
+      ],
+      "poster": "sticker/bt-bruh/poster.png"
+    },
+    {
+      "id": "sticker/bt-circle",
+      "cat": "sticker",
+      "group": "stream",
+      "name": {
+        "en": "Red circle"
+      },
+      "kind": "page",
+      "durationMs": 3000,
+      "src": "sticker.html",
+      "w": 512,
+      "h": 512,
+      "idle": "wiggle",
+      "about": "Red circle sticker for reactions.",
+      "tags": [
+        "reaction",
+        "stream"
+      ],
+      "poster": "sticker/bt-circle/poster.png"
+    },
+    {
+      "id": "sticker/bt-sweat",
+      "cat": "sticker",
+      "group": "stream",
+      "name": {
+        "en": "Sweat drop"
+      },
+      "kind": "page",
+      "durationMs": 3000,
+      "src": "sticker.html",
+      "w": 512,
+      "h": 512,
+      "idle": "wiggle",
+      "about": "Sweat drop sticker for reactions.",
+      "tags": [
+        "reaction",
+        "stream"
+      ],
+      "poster": "sticker/bt-sweat/poster.png"
+    }
+  ]
+}

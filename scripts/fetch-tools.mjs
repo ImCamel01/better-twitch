@@ -25,16 +25,19 @@ if (!existsSync(yt)) {
   writeFileSync(yt, bin); chmodSync(yt, 0o755);
   console.log('yt-dlp ready');
 }
-const ff = path.join(dir, `ffmpeg${exe}`);
-// On Linux the system ffmpeg is used.
-if (os !== 'linux' && !existsSync(ff)) {
-  // ffmpeg-static's build for M-chip Macs may not be redistributed, so that one comes from a GPL build.
-  const arm = os === 'mac' && process.arch === 'arm64';
-  const from = arm ? 'https://github.com/joeyparrish/static-ffmpeg-binaries/releases/download/n8.0.1-2' : 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1';
-  const bin = arm ? await get(`${from}/ffmpeg-osx-arm64`) : gunzipSync(await get(`${from}/ffmpeg-${process.platform}-${process.arch}.gz`));
-  writeFileSync(ff, bin); chmodSync(ff, 0o755);
+// ffprobe is for the Editor. On Linux the system copies are used.
+// ffmpeg-static's build for M-chip Macs may not be redistributed, so those come from a GPL build.
+const arm = os === 'mac' && process.arch === 'arm64', old = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1';
+const from = arm ? 'https://github.com/joeyparrish/static-ffmpeg-binaries/releases/download/n8.0.1-2' : old;
+for (const name of ['ffmpeg', 'ffprobe']) {
+  const file = path.join(dir, `${name}${exe}`);
+  if (os === 'linux' || existsSync(file)) continue;
+  const bin = arm ? await get(`${from}/${name}-osx-arm64`) : gunzipSync(await get(`${from}/${name}-${process.platform}-${process.arch}.gz`));
+  writeFileSync(file, bin); chmodSync(file, 0o755);
+  console.log(`${name} ready`);
+}
+if (os !== 'linux' && !existsSync(path.join(dir, 'ffmpeg.README.txt'))) {
   // ffmpeg is GPL: its license and where its source is travel with it.
-  writeFileSync(path.join(dir, 'ffmpeg.LICENSE.txt'), await get(arm ? 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/win32-x64.LICENSE' : `${from}/${process.platform}-${process.arch}.LICENSE`));
+  writeFileSync(path.join(dir, 'ffmpeg.LICENSE.txt'), await get(arm ? `${old}/win32-x64.LICENSE` : `${from}/${process.platform}-${process.arch}.LICENSE`));
   writeFileSync(path.join(dir, 'ffmpeg.README.txt'), arm ? `GPL build of FFmpeg from ${from}\nSource and build scripts: https://github.com/joeyparrish/static-ffmpeg-binaries and https://github.com/FFmpeg/FFmpeg\n` : await get(`${from}/${process.platform}-${process.arch}.README`));
-  console.log('ffmpeg ready');
 }

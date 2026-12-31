@@ -1,10 +1,18 @@
 // What a vertical edit is, and the arithmetic both the preview and the export use, so they can't drift apart.
 //
 // An edit: { layout, camTop, camShare, game, frame, pip, hook, captions, tag, audio   <- the "look", reusable on other clips
-//            title, cam, parts }                                                      <- about this one clip
+//            title, cam, parts, follow?, brand? }                                     <- about this one clip
+// brand: the brand it was made with, as it was then (brand.js): its logo, and an end card after the last part.
+// follow: where a filled screen looks over time (follow-path.js).
 // parts are the stretches of the clip that are kept, in order: [{ a, b, layout?, zoom?, speed? }], in clip seconds.
 // Words are [{ t, d, w, bleep? }], in clip seconds. Boxes are 0-1 fractions of the source picture.
+const { tidyKeys, viewAt } = require('./follow-path');
+const { FONTS, POP, beatsOf, captionLook, steps } = require('./caption-presets');
+const { tidyStamp, endSecs } = require('./brand');
 const W = 1080, H = 1920;
+// The shapes a finished video can have. An edit without a shape is 9:16; everything here is worked out on its own canvas.
+const SHAPES = { '9:16': [W, H], '1:1': [1080, 1080], '16:9': [1920, 1080] };
+const dims = (e) => SHAPES[e?.shape] || SHAPES['9:16'];
 const LAYOUTS = { split: 'Facecam and gameplay', fill: 'Fill the screen', fit: 'Full frame, blurred background', pip: 'Gameplay with small facecam', cam: 'Just the facecam' };
 const NEEDS_CAM = ['split', 'pip', 'cam'];
 const LOOK = {
@@ -34,7 +42,7 @@ function tidyLook(e = {}) {
     game: { x: num(g.x, 0, 1, 0.5), y: num(g.y, 0, 1, 0.5), zoom: num(g.zoom, 1, 4, 1) }, frame: { y: num(f.y, 0, 1, 0.5), zoom: num(f.zoom, 1, 3, 1) },
     pip: { x: num(p.x, 0, 1, D.pip.x), y: num(p.y, 0, 1, D.pip.y), size: num(p.size, 0.2, 0.9, D.pip.size) },
     hook: { on: !!h.on, style: String(h.style), size: num(h.size, 0.5, 2, 1), y: num(h.y, 0.03, 0.97, D.hook.y), secs: num(h.secs, 0, 600, D.hook.secs) },
-    captions: { on: !!c.on, style: String(c.style), color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : D.captions.color, size: num(c.size, 0.5, 2, 1), y: num(c.y, 0.03, 0.97, D.captions.y), words: Math.round(num(c.words, 1, 8, 3)) },
+    captions: { on: !!c.on, style: String(c.style), color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : D.captions.color, size: num(c.size, 0.5, 2, 1), y: num(c.y, 0.03, 0.97, D.captions.y), words: Math.round(num(c.words, 1, 8, 3)), ...(FONTS[c.font] ? { font: c.font } : {}), ...(/^#[0-9a-f]{6}$/i.test(c.text) ? { text: c.text } : {}) },
     tag: { on: !!t.on, text: String(t.text || '').slice(0, 60), y: num(t.y, 0.03, 0.97, D.tag.y) },
     audio: { level: !!a.level, bleep: pick(a.bleep, ['off', 'mute', 'bleep'], 'off'), mask: !!a.mask },
   };
@@ -44,7 +52,7 @@ function tidy(e = {}, duration) {
   const parts = (Array.isArray(e.parts) && e.parts.length ? e.parts : [{ a: 0, b: duration }])
     .map((p) => ({ a: num(p.a, 0, duration, 0), b: num(p.b, 0, duration, duration), zoom: num(p.zoom, 1, 3, 1), speed: num(p.speed, 0.25, 4, 1), ...(LAYOUTS[p.layout] ? { layout: p.layout } : {}) }))
     .filter((p) => p.b - p.a >= MIN);
-  return { ...tidyLook(e), title: String(e.title || '').slice(0, 200), cam: tidyCam(e.cam), parts: parts.length ? parts : [{ a: 0, b: duration, zoom: 1, speed: 1 }] };
+  return { ...tidyLook(e), title: String(e.title || '').slice(0, 200), cam: tidyCam(e.cam), ...(SHAPES[e.shape] && e.shape !== '9:16' ? { shape: e.shape } : {}), ...(tidyKeys(e.follow) ? { follow: tidyKeys(e.follow) } : {}), ...(tidyStamp(e.brand) ? { brand: tidyStamp(e.brand) } : {}), parts: parts.length ? parts : [{ a: 0, b: duration, zoom: 1, speed: 1 }] };
 }
 const wordList = (t) => [...new Set(String(t || '').split(/[,\n]+/).map((w) => bare(w.trim()).toLowerCase()).filter(Boolean))];
 // The settings in prefs-vertical.js, as the look a new vertical starts with and the choices around it.
@@ -54,7 +62,7 @@ function prefsOf(s = {}) {
     start: s.verticalStart || 'last', autoCaptions: s.autoCaptions !== false, autoCut: !!s.cutSilence, gap: num(s.silenceGap, 0.2, 3, 0.6), size: s.verticalSize === 720 ? 720 : 1080, fps: s.verticalFps || 0,
     quality: s.encodeQuality || 'high', goal: s.verticalGoal || 0, safe: !!s.verticalSafe, bleepWords: wordList(s.bleepWords), allowWords: wordList(s.allowWords),
     look: tidyLook({ layout: s.verticalLayout, camTop: s.facecamTop, tag: given({ on: s.verticalTag }),
-      captions: given({ on: s.verticalCaptions, style: s.captionStyle, color: s.captionColor, words: s.captionWords, size: part(s.captionSize), y: part(s.captionHeight) }),
+      captions: given({ on: s.verticalCaptions, style: s.captionStyle, color: s.captionColor, text: s.captionText || undefined, font: s.captionFont || undefined, words: s.captionWords, size: part(s.captionSize), y: part(s.captionHeight) }),
       hook: given({ on: s.hookOn, style: s.hookStyle, secs: s.hookSecs, size: part(s.hookSize), y: part(s.hookHeight) }), audio: given({ bleep: s.swearing, mask: s.swearStars, level: s.levelVolume }) }),
   };
 }
@@ -71,20 +79,34 @@ function cover(box, aspect, zoom = 1, cx = 0.5, cy = 0.5) {
 
 const layoutOf = (e, part) => { const l = part?.layout || e.layout; return NEEDS_CAM.includes(l) && !e.cam ? (l === 'pip' ? 'fill' : 'fit') : l; };
 
+// How a filled screen that follows the person lies at a second of the clip: the whole picture's box on it, in pixels, uneven.
+function placed(e, part, sw, sh, t) {
+  const [W, H] = dims(e), v = viewAt(e.follow, t), k = Math.max(W / sw, H / sh) * v.size * (part?.zoom || 1), w = sw * k, h = sh * k;
+  const along = (at, len, room) => (len > room ? clamp(room / 2 - at * len, room - len, 0) : (room - len) / 2);
+  return { x: along(v.x, w, W), y: along(v.y, h, H), w, h };
+}
+
 // Where each piece of the source goes for one part: { blur, items: [{ src, dst, cam?, edge? }] }. Both in pixels, all even numbers.
-function boxes(e, part, sw, sh) {
-  const full = { x: 0, y: 0, w: even(sw - 0.99), h: even(sh - 0.99) }, layout = layoutOf(e, part), z = part?.zoom || 1, c = e.cam;
+function boxes(e, part, sw, sh, t) {
+  const [W, H] = dims(e), full = { x: 0, y: 0, w: even(sw - 0.99), h: even(sh - 0.99) }, layout = layoutOf(e, part), z = part?.zoom || 1, c = e.cam;
   const cam = c && { x: c.x * sw, y: c.y * sh, w: c.w * sw, h: c.h * sh };
   const game = (w, h) => cover(full, w / h, e.game.zoom * z, e.game.x, e.game.y);
   if (layout === 'split') {
-    const camH = even(e.camShare ? H * e.camShare : clamp((W * cam.h) / cam.w, 400, 960)), rest = H - camH;
+    const camH = even(e.camShare ? H * e.camShare : clamp((W * cam.h) / cam.w, (H * 5) / 24, H / 2)), rest = H - camH;
     return { blur: false, items: [{ cam: true, src: cover(cam, W / camH), dst: { x: 0, y: e.camTop ? 0 : rest, w: W, h: camH } }, { src: game(W, rest), dst: { x: 0, y: e.camTop ? camH : 0, w: W, h: rest } }] };
   }
   if (layout === 'cam') return { blur: false, items: [{ cam: true, src: cover(cam, W / H, z), dst: { x: 0, y: 0, w: W, h: H } }] };
   if (layout === 'fit') {
     // Wider than the screen when zoomed, so trim the sides instead of letting it spill over.
-    const zoom = e.frame.zoom * z, h = Math.min(H, even((W * full.h * zoom) / full.w)), src = cover(full, W / h, Math.max(1, (zoom * W * full.h) / (full.w * h)), 0.5, 0.5);
+    const zoom = e.frame.zoom * z;
+    // A tall clip on a wider screen: whole, with the blur at its sides.
+    if (e.shape && full.w / full.h < W / H - 0.01) { const w = even((H * full.w) / full.h); return { blur: true, items: [{ src: cover(full, w / H, zoom), dst: { x: even((W - w) / 2), y: 0, w, h: H } }] }; }
+    const h = Math.min(H, even((W * full.h * zoom) / full.w)), src = cover(full, W / h, Math.max(1, (zoom * W * full.h) / (full.w * h)), 0.5, 0.5);
     return { blur: true, items: [{ src, dst: { x: 0, y: even((H - h) * e.frame.y), w: W, h } }] };
+  }
+  if (layout === 'fill' && e.follow) {
+    const p = placed(e, part, sw, sh, t ?? part?.a ?? 0), k = p.w / sw, x = Math.max(0, p.x), y = Math.max(0, p.y), w = Math.min(W, p.x + p.w) - x, h = Math.min(H, p.y + p.h) - y;
+    return { blur: w < W - 1 || h < H - 1, items: [{ src: { x: (x - p.x) / k, y: (y - p.y) / k, w: w / k, h: h / k }, dst: { x, y, w, h } }] };
   }
   const items = [{ src: game(W, H), dst: { x: 0, y: 0, w: W, h: H } }];
   if (layout === 'pip') {
@@ -94,6 +116,7 @@ function boxes(e, part, sw, sh) {
   return { blur: false, items };
 }
 
+// `total` is the clip's own parts; an end card adds `tail` frames, `all` seconds in the end.
 // Output timing. Every part lasts a whole number of frames, so sound, picture and captions stay together over many cuts.
 function timing(e, fps) {
   let frame = 0;
@@ -103,7 +126,8 @@ function timing(e, fps) {
     frame += frames;
     return x;
   });
-  return { fps, parts, frames: frame, total: frame / fps };
+  const tail = Math.round(endSecs(e.brand) * fps);
+  return { fps, parts, frames: frame, total: frame / fps, tail, all: (frame + tail) / fps };
 }
 const partAtOut = (tm, t) => tm.parts.find((p) => t < p.at + p.len) || tm.parts.at(-1);
 const toSource = (tm, t) => { const p = partAtOut(tm, t); return clamp(p.a + (t - p.at) * p.speed, p.a, p.b); };
@@ -128,7 +152,7 @@ function pages(e, words, tm) {
       if (!x.w || mid < p.a || mid >= p.b) return;
       const from = Math.max(p.at, toOut(tm, p, x.t)), to = Math.min(p.at + p.len, toOut(tm, p, x.t + x.d)), prev = page?.words.at(-1);
       if (!page || page.words.length >= per || from - prev.to > 0.7 || /[.!?…]["')]?$/.test(words[prev.i].w)) { page = { from, words: [], first: i }; out.push(page); }
-      page.words.push({ i, from, to, text: e.audio.mask && bleeped(x) ? mask(x.w) : x.w });
+      page.words.push({ i, from, to, text: e.audio.mask && bleeped(x) ? mask(x.w) : x.w, ...(x.key === undefined ? {} : { key: x.key }) });
       page.last = i;
     });
   }
@@ -136,15 +160,37 @@ function pages(e, words, tm) {
   return out;
 }
 
+// A card's parts as long as they are in its saved video, a whole number of pictures each, so a timeline cut to them stays in step
+// with it. One that goes straight on into the next is left alone.
+function framed(parts, fps) {
+  const all = [...parts].sort((x, y) => x.a - y.a);
+  return all.map((p, i) => {
+    const speed = p.speed || 1, b = p.a + (Math.max(1, Math.round(((p.b - p.a) / speed) * fps)) / fps) * speed, next = all[i + 1]?.a ?? Infinity;
+    return next - p.b <= 0.05 || b > next ? { ...p } : { ...p, b };
+  });
+}
+
+// The same groups for a timeline made of the whole clip: [{ t, end, words: [{ t, w }] }], in clip seconds. What the edit left out
+// is grouped too, for when it is brought back. A part's `to`: where the timeline is cut after it, when that isn't b. A caption's end may lie past its part: it stays that long over the cut.
+function clipPages(words, kept, size) {
+  const parts = [...(kept?.length ? kept : [{ a: 0, b: Infinity }])].sort((x, y) => x.a - y.a), all = [];
+  let end = 0;
+  for (const p of parts) { if (p.a > end) all.push({ a: end, b: p.a, speed: 1 }); all.push({ ...p, speed: p.speed || 1 }); end = Math.max(end, p.to ?? p.b); }
+  if (end < Infinity) all.push({ a: end, b: Infinity, speed: 1 });
+  return all.flatMap((p) => {
+    const own = pages({ captions: { words: size }, audio: { mask: false } }, words, { parts: [{ ...p, at: 0, len: (p.b - p.a) / p.speed }], total: Infinity }), src = (t) => p.a + t * p.speed;
+    return own.map((x) => ({ t: src(x.from), end: src(x.to), words: x.words.map((w) => ({ t: src(w.from), w: w.text })) }));
+  });
+}
+
 // Which picture is on screen at output time t. Same key, same picture.
-const POP = 5; // steps of 1/30 s
 function state(e, tm, pgs, t) {
   const n = pgs.findIndex((p) => t >= p.from - 1e-6 && t < p.to - 1e-6), page = n < 0 ? null : pgs[n], part = partAtOut(tm, t);
   let word = 0;
   if (page) page.words.forEach((w, k) => { if (t >= w.from - 1e-6) word = k; });
   const hook = e.hook.on && !!e.title.trim() && (!e.hook.secs || t < e.hook.secs);
-  const pop = page ? Math.min(POP, Math.floor((t - page.from) * 30 + 1e-3)) : 0, pip = layoutOf(e, part) === 'pip';
-  return { page, word, hook, pop, pip, key: `${hook ? 'h' : ''}${pip ? 'p' : ''}${page ? `${n}.${word}.${pop}` : ''}` };
+  const pop = page ? steps(t, page.from, POP) : 0, beat = page ? steps(t, page.words[word].from, beatsOf(captionLook(e.captions))) : 0, pip = layoutOf(e, part) === 'pip';
+  return { page, word, hook, pop, beat, pip, key: `${hook ? 'h' : ''}${pip ? 'p' : ''}${page ? `${n}.${word}.${pop}.${beat}` : ''}` };
 }
 // The export's text layer: [{ key, frames, t }], one entry per change.
 function overlayRuns(e, words, tm) {
@@ -153,6 +199,7 @@ function overlayRuns(e, words, tm) {
     const t = f / tm.fps, s = state(e, tm, pgs, t);
     if (runs.at(-1)?.key === s.key) runs.at(-1).frames++; else runs.push({ key: s.key, frames: 1, t });
   }
+  if (tm.tail) runs.push({ key: 'end', frames: tm.tail, t: tm.total, end: true });
   return runs;
 }
 
@@ -189,4 +236,4 @@ function split(parts, t) {
   return i < 0 ? parts : [...parts.slice(0, i), { ...parts[i], b: t }, { ...parts[i], a: t }, ...parts.slice(i + 1)];
 }
 
-module.exports = { W, H, LAYOUTS, NEEDS_CAM, LOOK, prefsOf, setSwears, MIN, POP, tidy, tidyCam, tidyLook, lookOf, boxes, layoutOf, timing, partAtOut, toSource, toOut, bleeped, isSwear, mask, pages, state, overlayRuns, retype, tighten, split };
+module.exports = { W, H, SHAPES, dims, LAYOUTS, NEEDS_CAM, LOOK, prefsOf, setSwears, MIN, POP, tidy, tidyCam, tidyLook, lookOf, boxes, placed, layoutOf, timing, partAtOut, toSource, toOut, bleeped, isSwear, mask, pages, clipPages, framed, state, overlayRuns, retype, tighten, split };

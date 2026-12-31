@@ -12,5 +12,7 @@ module.exports = [
   pattern('streamName', 'Name past streams like this', 'For whole streams and parts of them. A part also gets its start and end time.', '{date} {title}', ['title', 'streamer', 'game', 'date', 'time']),
   { id: 'dateStyle', section: 'Files and folders', name: 'Write dates as', type: 'choice', default: 'ymd', options: [['ymd', '2026-12-25 (sorts in order)'], ['mdy', '12-25-2026'], ['dmy', '25-12-2026']], words: 'format' },
   named('folderClip', 'clips', 'Clips'), named('folderVertical', 'vertical clips', 'Vertical clips'), named('folderTwitchClip', 'clips from Twitch', 'Clips from Twitch'),
+  named('folderKickClip', 'clips from Kick', 'Clips from Kick'),
   named('folderScreenshot', 'screenshots', 'Screenshots'), named('folderStream', 'full streams', 'Full streams'), named('folderPart', 'stream parts', 'Stream parts'),
+  named('folderProject', 'Editor projects', 'Projects'),
 ];

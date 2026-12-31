@@ -57,24 +57,27 @@ class Speech {
   stop() { this.abort?.abort(); this.child?.kill(); }
 
   // One clip at a time: the model already uses several cores.
+  // signal: stops this one, also while it waits for the one before it.
   listen(file, opts) {
-    const job = this.line.then(() => this.hear(file, opts));
+    const job = this.line.then(() => { opts?.signal?.throwIfAborted(); return this.hear(file, opts); });
     this.line = job.catch(() => {});
     return job;
   }
 
-  async hear(file, { tmp, onPercent = () => {} }) {
-    await this.install();
+  async hear(file, { tmp, signal, onPercent = () => {} }) {
+    await this.install(); signal?.throwIfAborted();
     const pcm = path.join(tmp, 'speech.f32');
-    await run(tools.ffmpeg, ['-hide_banner', '-nostdin', '-y', '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 'f32le', pcm])
+    await run(tools.ffmpeg, ['-hide_banner', '-nostdin', '-y', '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-f', 'f32le', pcm], { signal })
       .catch((e) => { throw /matches no streams/.test(e.stderr || e.message) ? new Error('This clip has no sound.') : e; });
+    signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
       const p = this.child = fork(path.join(__dirname, 'speech-worker.js'), [this.dir, pcm], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
       let err = '', words;
+      const stop = () => p.kill(); signal?.addEventListener('abort', stop, { once: true });
       p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
       p.on('message', (m) => { if (m.words) words = m.words; else onPercent(m.percent); });
       p.on('error', reject);
-      p.on('close', (code) => { this.child = null; if (words) return resolve(words); console.error('speech', code, err); reject(new Error("Captions couldn't be made for this clip.")); });
+      p.on('close', (code) => { this.child = null; signal?.removeEventListener('abort', stop); if (signal?.aborted) return reject(new Error('Stopped.')); if (words) return resolve(words); console.error('speech', code, err); reject(new Error("Captions couldn't be made for this clip.")); });
     });
   }
 }

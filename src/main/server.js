@@ -3,14 +3,16 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const cutter = require('./cutter');
 const crypto = require('crypto');
+const { clipHost } = require('./kick');
 
-const TYPES = { '.ts': 'video/mp2t', '.m4s': 'video/mp4', '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.mkv': 'video/x-matroska' };
+const TYPES = { '.ts': 'video/mp2t', '.m4s': 'video/mp4', '.mp4': 'video/mp4', '.mov': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.mkv': 'video/x-matroska', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav' };
 
 function sendFile(req, res, file) {
   fs.stat(file, (err, st) => {
     if (err) { res.writeHead(404); return res.end(); }
-    const type = TYPES[path.extname(file)] || 'application/octet-stream';
+    const type = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
     const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     let start = 0, end = st.size - 1;
     if (m && (m[1] || m[2])) {
@@ -47,6 +49,16 @@ function startServer(core) {
         const seg = rec.segment(parseInt(item, 10));
         return seg ? sendFile(req, res, seg.file) : nope();
       }
+      // Kick's clip server won't answer the window directly, so a clip being previewed comes through here.
+      if (kind === 'kc') {
+        const rest = url.pathname.split('/').slice(3).join('/');
+        if (!/^clips\/[\w\-/]+\.(m3u8|ts)$/.test(rest)) return nope();
+        const r = await core.kick.fetcher(`${clipHost()}/${rest}`, { signal: AbortSignal.timeout(20000) });
+        if (!r.ok) return nope();
+        const body = Buffer.from(await r.arrayBuffer());
+        res.writeHead(200, { 'Content-Type': rest.endsWith('.ts') ? 'video/mp2t' : 'application/vnd.apple.mpegurl', 'Content-Length': body.length });
+        return res.end(body);
+      }
       if (kind === 'vod') {
         const vod = core.vods.get(id);
         if (!vod) return nope();
@@ -59,7 +71,13 @@ function startServer(core) {
       }
       const file = kind === 'clip' ? core.library.get(id)?.file : kind === 'vertical' ? core.vertical?.(id)?.file
         : kind === 'find' ? core.tracker.finds.raw(id)?.file
+        : kind === 'music' ? core.editMusic?.(id)
         : kind === 'thumb' && /^[\w-]+$/.test(id) ? path.join(core.thumbDir, `${id}.jpg`) : null;
+      // A clip whose picture was never made gets one the first time it is asked for.
+      if (kind === 'thumb' && file && !fs.existsSync(file)) {
+        const clip = core.library.get(id);
+        if (clip?.file && fs.existsSync(clip.file)) await cutter.previews(clip.file, clip.duration, path.join(core.thumbDir, id)).catch(() => {});
+      }
       return file ? sendFile(req, res, file) : nope();
     } catch (e) {
       if (!res.headersSent) res.writeHead(502);

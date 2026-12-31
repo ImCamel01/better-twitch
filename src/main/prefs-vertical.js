@@ -1,5 +1,7 @@
 // See prefs.js for how a setting is written. short-model.js (prefsOf) turns these into the look a new vertical clip starts with.
 const { LAYOUTS } = require('./short-model');
+const { PRESETS, FONTS } = require('./caption-presets');
+const isColor = (v) => /^#[0-9a-f]{6}$/i.test(v);
 
 const section = 'Vertical clips';
 module.exports = [
@@ -9,11 +11,14 @@ module.exports = [
   { id: 'verticalTag', section, name: "Show the streamer's name on the video", type: 'switch', default: false, help: 'Adds twitch.tv and their name near the bottom.', words: 'credit watermark' },
 
   { id: 'verticalCaptions', section, name: 'Captions', type: 'switch', default: true, help: 'The words people say, on screen as they say them. The language is picked up by itself.', words: 'subtitles language' },
-  { id: 'captionStyle', section, name: 'Caption style', type: 'choice', default: 'pop', options: [['pop', 'Pop'], ['box', 'Box'], ['punch', 'Punch'], ['comic', 'Comic'], ['loud', 'Loud'], ['clean', 'Clean']], words: 'font subtitles' },
-  { id: 'captionColor', section, name: 'Color of the word being said', type: 'choice', default: '#ffe14a', options: [['#ffe14a', 'Yellow'], ['#3dff7f', 'Green'], ['#4ad8ff', 'Blue'], ['#ff5a5a', 'Red'], ['#ff7bd5', 'Pink'], ['#ffffff', 'White']], words: 'captions highlight' },
-  { id: 'captionWords', section, name: 'Words on screen at once', type: 'number', default: 3, min: 1, max: 8, unit: 'words', words: 'captions' },
-  { id: 'captionSize', section, name: 'Caption size', type: 'number', default: 100, min: 60, max: 160, step: 5, unit: '%', advanced: true },
-  { id: 'captionHeight', section, name: 'Where captions sit', type: 'number', default: 66, min: 5, max: 95, unit: '% down the screen', help: 'TikTok covers the bottom fifth with its own text.', advanced: true, words: 'position' },
+  { id: 'captionStyle', section, name: 'Caption style', type: 'choice', default: 'pop', options: PRESETS.map((p) => [p.id, p.name]), captions: true, words: 'font subtitles look preset' },
+  // Changed in the caption picker, above.
+  { id: 'captionFont', section, name: 'Caption font', type: 'choice', default: '', options: [['', "The style's own"], ...Object.entries(FONTS).map(([id, f]) => [id, f.name])], when: () => false },
+  { id: 'captionText', section, name: 'Caption color', type: 'text', default: '', max: 7, clean: (v) => (isColor(v) ? v : ''), when: () => false },
+  { id: 'captionColor', section, name: 'Color of the word being said', type: 'choice', default: '#ffe14a', options: [['#ffe14a', 'Yellow'], ['#3dff7f', 'Green'], ['#4ad8ff', 'Blue'], ['#ff5a5a', 'Red'], ['#ff7bd5', 'Pink'], ['#ff8a1f', 'Orange'], ['#ffffff', 'White']], also: isColor, when: () => false, words: 'captions highlight' },
+  { id: 'captionWords', section, name: 'Words on screen at once', type: 'number', default: 3, min: 1, max: 8, unit: 'words', words: 'captions', when: () => false },
+  { id: 'captionSize', section, name: 'Caption size', type: 'number', default: 100, min: 60, max: 160, step: 5, unit: '%', advanced: true, when: () => false },
+  { id: 'captionHeight', section, name: 'Where captions sit', type: 'number', default: 66, min: 5, max: 95, unit: '% down the screen', help: 'TikTok covers the bottom fifth with its own text.', advanced: true, words: 'position', when: () => false },
   { id: 'autoCaptions', section, name: 'Start making captions when the editor opens', type: 'switch', default: true, help: 'Off means they wait until you press Make captions.', advanced: true },
 
   { id: 'hookOn', section, name: 'Hook', type: 'switch', default: true, help: 'The line at the start that makes people stop scrolling.', words: 'title' },
