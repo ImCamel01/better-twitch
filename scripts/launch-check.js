@@ -33,7 +33,7 @@ const { _electron } = require('playwright-core');
   const page = await app.firstWindow();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => said.push(m.text()));
-  await page.getByText('How do you want to watch?').waitFor({ timeout: 60000 }).catch(async (e) => {
+  await page.getByText('What are you doing today?').waitFor({ timeout: 60000 }).catch(async (e) => {
     console.error('page', page.url(), await page.content().catch(String), '\nerrors', errors, '\nsaid', said.join('\n'));
     throw e;
   });
