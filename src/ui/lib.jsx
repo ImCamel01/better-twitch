@@ -38,6 +38,46 @@ export function useLoad(fn, deps) {
   return { ...s, reload: load };
 }
 
+// A list that comes in pages. fn(after) gives { list, next }, or pass null to wait. Each thing is shown once.
+const keyOf = (x) => x.slug || x.login || x.id;
+export function usePages(fn, deps) {
+  const blank = { list: null, next: null, busy: false, error: null, pages: 0 };
+  const [s, set] = useState({ ...blank, busy: !!fn }), run = useRef(0), now = useRef(s), seen = useRef(new Set());
+  const put = (x) => { now.current = { ...now.current, ...x }; set(now.current); };
+  const load = (after) => {
+    const id = run.current;
+    put({ busy: true, error: null });
+    fn(after).then((got) => {
+      if (id !== run.current) return;
+      const fresh = got.list.filter((x) => { const k = keyOf(x); if (seen.current.has(k)) return false; seen.current.add(k); return true; });
+      if (got.rest) for (const x of fresh) x.rest = true;
+      put({ list: [...(now.current.list || []), ...fresh], next: got.next, busy: false, pages: now.current.pages + 1 });
+    }, (e) => id === run.current && put({ busy: false, error: e.message }));
+  };
+  const reload = () => { run.current++; seen.current = new Set(); put(blank); if (fn) load(null); };
+  useEffect(() => { reload(); return () => { run.current++; }; }, deps);
+  const more = () => { const n = now.current; if (!n.busy && n.next) load(n.next); };
+  return { ...s, reload, more, retry: () => (now.current.list ? more() : reload()) };
+}
+
+// Put after such a list: gets the next page before you reach the end. `button` waits for a press instead. `end` is said when there's no more.
+export function More({ of, button, end }) {
+  const ref = useRef(), now = useRef(of);
+  now.current = of;
+  // Measured each time, because a page that just arrived has pushed this further away.
+  const check = () => { const r = ref.current?.getBoundingClientRect(); if (r?.width && r.top < innerHeight + 900 && r.left < innerWidth + 900 && !now.current.error) now.current.more(); };
+  useEffect(() => {
+    if (button || !ref.current) return;
+    const o = new IntersectionObserver(check, { scrollMargin: '900px' });
+    o.observe(ref.current);
+    return () => o.disconnect();
+  }, [button, !of.list]);
+  useEffect(() => { if (button) return; const t = setTimeout(check, 60); return () => clearTimeout(t); }, [of.pages]);
+  if (!of.list) return null;
+  return <div className="page-more" ref={ref} role="status">
+    {of.error ? <>{of.error} <button onClick={of.retry}>Try again</button></> : of.busy ? 'Loading more' : of.next ? button && <button onClick={of.more}>{button}</button> : end}</div>;
+}
+
 export const time = (s) => {
   s = Math.max(0, s);
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = Math.floor(s) % 60;

@@ -10,7 +10,7 @@ const capcut = require('./capcut');
 const { updates } = require('./updates');
 const { ClipEditor } = require('./clip-editor');
 const { editorHomeApi } = require('./editor-home');
-const { follow } = require('./follow');
+const { follow, glance, see } = require('./follow');
 const { splitDrafts } = require('./split-migrate');
 
 app.setPath('userData', process.env.BT_DATA || dataIn(app.getPath('appData')));
@@ -94,6 +94,11 @@ const shellApi = {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], title: 'Choose videos', buttonLabel: 'Choose', filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi', 'ts', 'mts', 'm2ts', 'flv', 'wmv', 'mpg', 'mpeg', '3gp', 'ogv'] }, { name: 'All files', extensions: ['*'] }] });
     return r.canceled ? { clips: [], bad: [] } : core.api.clipImport(r.filePaths);
   },
+  // Example clips for an Auto Clipper style. instead: the link one of them stands in for.
+  stylePick: async (instead) => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', ...(instead ? [] : ['multiSelections'])], title: 'Choose clips to learn from', buttonLabel: 'Choose', filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi', 'ts', 'flv', 'wmv'] }] });
+    if (!r.canceled) core.api.styleAddFiles(r.filePaths, instead);
+  },
   brandPickLogo: async (id) => {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], title: 'Pick your logo', filters: [{ name: 'PNG picture', extensions: ['png'] }] });
     return r.canceled ? null : core.brandLogo(id, r.filePaths[0]);
@@ -121,7 +126,7 @@ app.whenReady().then(async () => {
     // Kick turns away plain Node requests, so ask the way the window's own browser does. Never with cookies or a sign-in.
     kickFetch: (url, o) => net.fetch(url, { ...o, credentials: 'omit' }),
     // For the ChatGPT sign-in: kept with the computer's own key store, and done in the user's usual browser.
-    keys: { canSeal: () => safeStorage.isEncryptionAvailable(), seal: (s) => safeStorage.encryptString(s), open: (b) => safeStorage.decryptString(b), browser: (url) => shell.openExternal(url) } });
+    keys: { canSeal: () => safeStorage.isEncryptionAvailable(), seal: (s) => safeStorage.encryptString(s), open: (b) => safeStorage.decryptString(b), browser: (url) => shell.openExternal(url), openFile: (f) => shell.openPath(f) } });
   core.setToken(await readToken());
   await core.start();
   setGlobalKey(core.settings.globalClip);
@@ -162,7 +167,7 @@ app.whenReady().then(async () => {
     }
   });
 
-  core.follow = follow;
+  core.follow = follow; core.glance = glance; core.see = see;
   editor = new ClipEditor({ core, window: () => win });
   Object.assign(shellApi, editor.api(), editorHomeApi(editor));
   const mine = (e) => e.senderFrame === win.webContents.mainFrame || (!!pop && !pop.isDestroyed() && e.senderFrame === pop.webContents.mainFrame);

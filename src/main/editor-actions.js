@@ -2,7 +2,8 @@
 // Pure: it takes the parsed film.html and returns the new one, plus the text pages to write.
 const E = require('./editor-effects');
 const { spansOf } = require('./follow-path');
-const { isSwear } = require('./short-model');
+const { isSwear, tighten } = require('./short-model');
+const C = require('./cuts');
 const { titlePage, endPage } = require('./card-look');
 const { PRESETS } = require('./caption-presets');
 const { logoBox, endSecs, endLook } = require('./brand');
@@ -50,6 +51,64 @@ function silences(words, total, gap) {
     end = Math.max(end, w.t + w.d);
   }
   return out.filter(([a, b]) => b - a > 0.05);
+}
+
+// The same by the sound: only where nothing at all is heard. heard: cuts.js listenTo, of the film.
+function stillParts(heard, total, gap) {
+  const kept = tighten([{ a: 0, b: total }], heard.words, gap, 0.15, heard.quiet), out = [];
+  let at = 0;
+  for (const p of [...kept, { a: total, b: total }]) { if (p.a - at > 0.05) out.push([round(at), round(p.a)]); at = Math.max(at, p.b); }
+  return out;
+}
+const quietParts = (words, total, gap, heard) => (heard?.sound ? stillParts(heard, total, gap) : silences(words, total, gap));
+
+// How loud the film is, out of how loud its files are: { step, db }. soundOf(src): the same of a file, or null. A short sound laid
+// over the video counts as heard.
+function filmSound(doc, length, soundOf) {
+  const step = 0.02, db = Array(Math.ceil(duration(doc, length) / step)).fill(-90), put = (i, v) => { if (i >= 0 && i < db.length && v > db[i]) db[i] = v; };
+  let any = false;
+  for (const c of clipsOf(doc)) {
+    const s = span(c, length), over = !isVideo(c) && /\.(m4a|mp3|wav|aac|ogg|flac)$/i.test(c.src) && s.len <= 10, own = isVideo(c) && c.volume !== 0 && soundOf(c.src);
+    if (!over && !own) continue;
+    if (own) any = true;
+    for (let i = Math.round(s.at / step); i * step < s.end; i++) put(i, own ? own.db[Math.floor(E.inFile(c, s, Math.max(0, (i + 0.5) * step - s.at)) / own.step)] ?? -90 : -12);
+  }
+  return any ? { step, db } : null;
+}
+
+// The named sounds of the files, in film seconds. eventsOf(src): [{ from, to, name, sure }] or null.
+function filmEvents(doc, length, eventsOf) {
+  const out = [];
+  for (const c of clipsOf(doc)) {
+    if (!isVideo(c) || c.volume === 0 || c.reverse) continue;
+    const s = span(c, length);
+    for (const e of eventsOf(c.src) || []) { const from = Math.max(e.from, s.from), to = Math.min(e.to, s.to); if (to - from > 0.1) out.push({ ...e, from: round(s.at + E.onFilm(c, s, from)), to: round(s.at + E.onFilm(c, s, to)) }); }
+  }
+  // One that goes on over a split is one sound.
+  return out.sort((x, y) => x.from - y.from).reduce((list, e) => { const p = list.findLast((x) => x.name === e.name); if (p && e.from - p.to < 0.05) p.to = Math.max(p.to, e.to); else list.push(e); return list; }, []);
+}
+
+// What is wrong with the cuts on the timeline: [{ kind, at, key }], at in film seconds. heardOf(src): cuts.js listenTo of a file.
+function cutProblems(doc, length, heardOf) {
+  const out = [];
+  for (const t of doc.tracks) {
+    if (t.captions || t.attrs?.['data-kind'] === 'cam') continue;
+    const rows = t.clips.filter(isVideo).map((c) => ({ c, s: span(c, length) })).sort((x, y) => x.s.at - y.s.at), groups = [];
+    for (const r of rows) {
+      const g = groups.at(-1), last = g?.at(-1);
+      if (r.c.reverse || r.c.volume === 0) continue;
+      if (last && last.c.src === r.c.src && Math.abs(last.s.end - r.s.at) < 0.03 && r.s.from > last.s.to - 0.002) g.push(r); else groups.push([r]);
+    }
+    for (const g of groups) {
+      const heard = heardOf(g[0].c.src);
+      if (!heard) continue;
+      for (const x of C.checkCuts(g.map(({ s }) => ({ a: s.from, b: s.to })), heard)) {
+        const { c, s } = g.find((r) => x.at >= r.s.from - 0.01 && x.at <= r.s.to + 0.01) || g[0];
+        out.push({ kind: x.kind, side: x.side, gone: x.kind === 'sound' ? x.to - x.at : 0, name: x.name, at: round(s.at + E.onFilm(c, s, Math.min(s.to, Math.max(s.from, x.at)))), key: `${c.src} ${x.kind} ${x.side || ''} ${x.at.toFixed(1)}` });
+      }
+    }
+  }
+  return out;
 }
 
 // Splits every clip at the edges of the given stretches, drops what is cut and changes the speed of what is sped up,
@@ -218,6 +277,8 @@ function followed(doc, length, ctx, a) {
     if (!E.follows(c) && c.box.w < doc.stage.w - 2 && c.box.h < doc.stage.h - 2) continue;
     const still = isStill(c) && /freeze-(.+)-(\d+)\.png$/.exec(c.src), keys = a.paths?.[still ? `assets/${still[1]}.mp4` : c.src];
     if (!keys) continue;
+    // As close as was asked for, or as close as a zoom already had it.
+    if (a.close > 1) { const size = ctx.size(c.src) || {}, sw = size.width || 1920, sh = size.height || 1080, k = Math.max(doc.stage.w / sw, doc.stage.h / sh) * a.close; if (c.box.w < sw * k) c.box = { ...c.box, w: sw * k, h: sh * k }; }
     const s = span(c, length);
     if (still) { const v = E.view(keys, still[2] / 1000); E.follow(doc, c, s, [[s.from, v.x, v.y, v.size, 0], [s.to, v.x, v.y, v.size, 0]], ctx.size(c.src)); } else E.follow(doc, c, s, keys, ctx.size(c.src));
   }
@@ -273,7 +334,7 @@ function bleepRanges(doc, r, ctx, length) {
 }
 
 // actions: what Claude (or a button) asked for. ctx: { length(src), size(src), words: [film words], sounds: {name: {src, len}}, beep,
-// loud: {src: [file seconds]}, motions: {slot: {name: preset}}, stickers: {name: folder}, textFrames: {name: keyframes} }
+// loud: {src: [file seconds]}, heard: what is heard on the film (cuts.js listenTo), guard: { whole, sounds } when a cut has to land where it can (the assistant's; one with `exact` stays), motions: {slot: {name: preset}}, stickers: {name: folder}, textFrames: {name: keyframes} }
 // Returns { changes: [text], notes: [why something was not done], timed, captions: {…}|null, pages: {path: html}, stills: {path: {of, at}}, files: {folder: from} }. `doc` is changed in place.
 function apply(doc, actions, ctx) {
   const changes = [], pages = {}, cuts = [], speeds = [], length = ctx.length;
@@ -298,13 +359,19 @@ function apply(doc, actions, ctx) {
   const shaping = (a) => (a.type === 'layout' || a.type === 'frame' ? 0 : 1);
   for (const a of [...(actions || [])].sort((x, y) => shaping(x) - shaping(y))) {
     if (a.type === 'cut') {
-      const r = list(a.ranges?.length ? a.ranges : [[a.from, a.to]]);
+      let r = list(a.ranges?.length ? a.ranges : [[a.from, a.to]]);
+      if (ctx.guard && ctx.heard && !a.exact) {
+        const safe = C.safeCuts(r, ctx.heard, ctx.guard), moved = safe.filter(([x, y], i) => Math.abs(x - r[i][0]) > 0.3 || Math.abs(y - r[i][1]) > 0.3);
+        if (moved.length) notes.push(`Moved to where nobody is cut off: ${moved.map(([x, y]) => `${x.toFixed(2)}-${y.toFixed(2)}`).join(', ')}. If the person clearly asked for a cut at that very spot, cut what is left there with "exact": true.`);
+        r = safe;
+      }
       if (r.length) { cuts.push(...r); changes.push(`Cut ${r.map(([x, y]) => `${clock(x)}–${clock(y)}`).join(', ')}`); }
     } else if (a.type === 'keep') {
-      const r = stretch(a);
+      let r = stretch(a);
+      if (r && ctx.guard && ctx.heard && !a.exact) r = [C.startAt(ctx.heard, r[0], ctx.guard.whole), C.endAt(ctx.heard, r[1], ctx.guard.whole)].map((t, i) => round(ctx.guard.sounds === false ? t : i ? C.endCue(ctx.heard, t) : C.startCue(ctx.heard, t))).map((t) => Math.min(talkEnds, t));
       if (r) { cuts.push(...[[0, r[0]], [r[1], talkEnds]].filter(([x, y]) => y - x > 0.05)); changes.push(`Kept ${clock(r[0])}–${clock(r[1])} (${Math.round(r[1] - r[0])} s)`); }
     } else if (a.type === 'cut_silence') {
-      const r = silences(ctx.words, talkEnds, within(a.min_gap, 0.25, 5, ctx.gap || 0.6));
+      const r = quietParts(ctx.words, talkEnds, within(a.min_gap, 0.25, 5, ctx.gap || 0.6), ctx.keepSounds === false ? null : ctx.heard);
       if (r.length) { cuts.push(...r); changes.push(`Cut ${r.length} quiet ${r.length === 1 ? 'spot' : 'spots'} (${r.reduce((n, [x, y]) => n + y - x, 0).toFixed(1)} s)`); }
     } else if (a.type === 'split') {
       const at = within(a.at, 0, total, null);
@@ -347,15 +414,15 @@ function apply(doc, actions, ctx) {
       texts.push({ at: changes.length, words, from, to });
       changes.push('');
     } else if (a.type === 'sound') {
-      const sound = ctx.sounds[a.name], at = within(a.at, 0, total, 0);
-      if (!sound) { changes.push(`No sound called “${String(a.name).slice(0, 40)}”, so I skipped it`); continue; }
+      const called = String(a.name || '').replace(/^sound\//, ''), sound = ctx.sounds[called], at = within(a.at, 0, total, 0);
+      if (!sound) { notes.push(`There is no installed sound called “${called.slice(0, 40)}”, so it was skipped. The installed ones: ${Object.keys(ctx.sounds).join(', ')}`); continue; }
       const used = new Set(clipsOf(doc).map((c) => c.id));
-      let id = `sfx-${a.name}`; for (let n = 2; used.has(id); n++) id = `sfx-${a.name}-${n}`;
+      let id = `sfx-${called}`; for (let n = 2; used.has(id); n++) id = `sfx-${called}-${n}`;
       const clip = { id, src: sound.src, at, time: [0, round(Math.min(sound.len, Math.max(0.1, total - at)))] };
       const volume = within(a.volume, 0.05, 1, 0.8);
       if (volume !== 1) clip.volume = volume;
       place(doc, length, 'sound', clip, true);
-      changes.push(`Sound “${a.name.replace(/-/g, ' ')}” at ${clock(at)}`);
+      changes.push(`Sound “${called.replace(/-/g, ' ')}” at ${clock(at)}`);
     } else if (a.type === 'bleep') {
       const r = list(a.ranges?.length ? a.ranges : [[a.from, a.to]]).map((one) => wholeWord(one, doc, ctx, length));
       const done = bleepRanges(doc, r, a.silent ? { ...ctx, beep: null } : ctx, length);
@@ -516,4 +583,4 @@ function styleCaptions(vtt, s = {}, own = null) {
   return out;
 }
 
-module.exports = { branded, endCard, followSpans, mainClips, apply, retime, silences, spoken, duration, span, styleCaptions, isVideo, isStill, clipsOf, refit, STYLES, TEXT_MOVES };
+module.exports = { branded, endCard, followSpans, mainClips, apply, retime, silences, quietParts, filmSound, filmEvents, cutProblems, spoken, duration, span, styleCaptions, isVideo, isStill, clipsOf, refit, STYLES, TEXT_MOVES };

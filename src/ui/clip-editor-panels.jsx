@@ -1,10 +1,10 @@
 // The editing screen's own panels: what is said (cut the video by its words) and the vertical layout.
 import { useEffect, useRef, useState } from 'react';
-import { FastForward, Megaphone, MicOff, Move3d, Pause, ScanFace, Trash2, Vibrate, ZoomIn } from 'lucide-react';
+import { FastForward, Megaphone, MicOff, Move3d, Pause, Trash2, Vibrate, ZoomIn } from 'lucide-react';
 import { call, useApp, useEvent } from './lib.jsx';
-import { Source } from './shorts.jsx';
+import { LayoutIcon, Source } from './shorts.jsx';
 import { drawPicture } from './short-draw.js';
-import { H, LAYOUTS, LOOK, W } from '../main/short-model.js';
+import { H, LAYOUTS, LOOK, W, boxes } from '../main/short-model.js';
 
 const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 // Breaks the words into sentences, or at a pause.
@@ -78,42 +78,103 @@ export function Memes({ busy, change }) {
 }
 
 const CAM_LAYOUTS = ['split', 'pip', 'cam'];
-// Facecam and gameplay boxes, dragged on the picture, with what the tall video will look like beside it.
-export function LayoutStage({ clip, busy, follows, onFollow, onUse, onClose }) {
-  const { base } = useApp(), [s, setS] = useState(null), [edit, setEdit] = useState(null), [drawing, setDrawing] = useState(false), [fail, setFail] = useState(null);
-  const video = useRef(), canvas = useRef(), live = useRef();
-  useEffect(() => { call('shortGet', clip).then((r) => { setS(r); setEdit(r.edit); if (!r.edit.cam && r.edit.layout === 'split') setDrawing(true); }, (e) => setFail(e.message)); }, [clip]);
-  live.current = edit;
+const Seg = ({ label, value, options, onChange }) => <div className="lay-row"><span>{label}</span><div className="seg" role="group" aria-label={label}>{options.map(([k, l]) => <button key={String(k)} aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>)}</div></div>;
+const pct = (n) => `${n * 100}%`;
+// Step 1: how the video fills a phone screen. Step 2: auto reframe, which moves a filled screen along with the person. The
+// original is on the left with what is used of it, the finished picture on the right.
+export function LayoutStage({ project, clip, busy, follows, onUse, onClose }) {
+  const { base, settings, setSettings } = useApp(), [s, setS] = useState(null), [edit, setEdit] = useState(null), [drawing, setDrawing] = useState(false), [fail, setFail] = useState(null);
+  const [auto, setAuto] = useState(!!follows), [path, setPath] = useState(null), [finding, setFinding] = useState(false), [look, setLook] = useState({ kind: 'looking' });
+  const video = useRef(), canvas = useRef(), box = useRef(), live = useRef(), touched = useRef(false), marked = useRef(false);
+  const pace = settings.followPace, close = settings.followClose, both = settings.followBoth;
+  useEffect(() => {
+    let here = true;
+    setS(null); setFail(null);
+    call('shortGet', clip).then(async (r) => {
+      if (!here) return;
+      const start = follows ? { ...r.edit, layout: 'fill' } : r.edit, draws = (e) => CAM_LAYOUTS.includes(e.layout) && !e.cam;
+      setS(r); setEdit(start);
+      const seen = await call('clipEditorLayoutLook', project).catch(() => ({ kind: 'unknown' }));
+      if (!here) return;
+      setLook(seen);
+      // What was chosen in the meantime stays.
+      if (touched.current) return;
+      const near = seen.x == null ? {} : { game: { x: seen.x, y: seen.y, zoom: 1 } };
+      if (seen.kind === 'camera') { setEdit({ ...start, ...near, cam: null, layout: 'fill' }); setAuto(true); }
+      else { const next = seen.kind === 'moved' ? { ...start, cam: null } : start; setEdit(next); setDrawing(draws(next)); }
+    }, (e) => here && setFail(e.message));
+    return () => { here = false; };
+  }, [clip, project]);
+  const fills = edit?.layout === 'fill', on = auto && fills;
+  // The first seconds are framed for real, so what the options do can be seen before anything changes.
+  useEffect(() => {
+    if (!on || !s) { setFinding(false); return undefined; }
+    let here = true;
+    setFinding(true); setFail(null);
+    call('clipEditorReframe', project, { pace, close, both }).then((p) => { if (here) { setPath(p); setFinding(false); } }, (e) => { if (here) { setPath(null); setFail(e.message); setFinding(false); } });
+    return () => { here = false; };
+  }, [on, !!s, project, pace, close, both]);
+  const shown = on && path?.keys ? path : null;
+  live.current = edit && { e: shown ? { ...edit, follow: shown.keys } : edit, zoom: shown ? close : 1, stretch: shown };
   useEffect(() => {
     let raf;
     const loop = () => {
-      const v = video.current, c = canvas.current?.getContext('2d'), e = live.current;
-      if (v?.videoWidth && c && e) { c.setTransform(canvas.current.width / W, 0, 0, canvas.current.height / H, 0, 0); c.fillStyle = '#000'; c.fillRect(0, 0, W, H); drawPicture(c, e, { zoom: 1 }, v); }
+      const v = video.current, c = canvas.current?.getContext('2d'), now = live.current;
+      if (v?.videoWidth && c && now) {
+        const { e, zoom, stretch } = now;
+        if (stretch && !v.seeking && (v.currentTime < stretch.from - 0.3 || v.currentTime >= stretch.to)) v.currentTime = stretch.from;
+        c.setTransform(canvas.current.width / W, 0, 0, canvas.current.height / H, 0, 0); c.fillStyle = '#000'; c.fillRect(0, 0, W, H); drawPicture(c, e, { zoom }, v);
+        if (stretch && box.current) { const r = boxes(e, { zoom }, v.videoWidth, v.videoHeight, v.currentTime).items[0].src; Object.assign(box.current.style, { left: pct(r.x / v.videoWidth), top: pct(r.y / v.videoHeight), width: pct(r.w / v.videoWidth), height: pct(r.h / v.videoHeight) }); }
+      }
       raf = requestAnimationFrame(loop);
     };
     loop();
     return () => cancelAnimationFrame(raf);
   }, [s]);
-  if (!s || !edit) return <div className="ce-layout"><p className="ce-hint">{fail || 'Opening the layout…'}</p></div>;
-  const change = (patch) => setEdit((e) => ({ ...e, ...patch }));
+  if (!s || !edit) return <div className="ce-layout"><p className="ce-hint">{fail || 'Opening the layout'}</p></div>;
+  const change = (patch) => { touched.current = true; if (patch.cam) marked.current = true; setEdit((e) => ({ ...e, ...patch })); };
+  const pick = (layout) => { change({ layout }); setDrawing(CAM_LAYOUTS.includes(layout) && !edit.cam); };
   // Only the layouts with a facecam wait for its box.
-  const needsBox = CAM_LAYOUTS.includes(edit.layout) && !edit.cam, marking = drawing && CAM_LAYOUTS.includes(edit.layout);
-  return <div className="ce-layout shorts">
-    <div className="ce-layout-kinds">{Object.entries(LAYOUTS).map(([k, l]) => <button key={k} aria-pressed={edit.layout === k} onClick={() => { change({ layout: k }); setDrawing(CAM_LAYOUTS.includes(k) && !edit.cam); }}>{l}</button>)}</div>
-    <div className="ce-layout-views">
-      <div className="ce-layout-source">
-        <Source edit={edit} part={null} size={s.clip} change={change} drawing={marking} setDrawing={setDrawing}>
+  const cams = CAM_LAYOUTS.includes(edit.layout), needsBox = cams && !edit.cam, marking = drawing && cams;
+  const why = look.kind === 'looking' ? 'Looking at your clip to find where you are.'
+    : look.kind === 'camera' ? (cams ? <>The camera fills this whole clip, so there is no facecam to mark.<button onClick={() => { pick('fill'); setAuto(true); }}>Use Fill the screen</button></> : fills ? 'The camera fills this whole clip, so Fill the screen fits best.' : '')
+      : look.kind === 'moved' && needsBox ? 'The facecam is not where it was in your last clip, so mark it again.' : '';
+  const use = () => onUse([{ type: 'frame', layout: edit.layout, cam: cams ? edit.cam : undefined, game: on ? { ...edit.game, zoom: 1 } : edit.game, camTop: edit.camTop, camShare: edit.camShare ?? undefined, pip: edit.pip || LOOK.pip }, ...(on ? [{ type: 'follow', on: true, pace, close, both }] : [])], cams && marked.current ? edit.cam : null, s.clip.login);
+  return <div className="ce-layout shorts"><div className="lay" style={{ '--r': s.clip.width / s.clip.height || 16 / 9 }}>
+    <div className="lay-views">
+      <figure>
+        <figcaption>Your clip</figcaption>
+        <Source edit={{ ...edit, cam: cams ? edit.cam : null, ...(on ? { layout: 'fit' } : {}) }} part={null} size={s.clip} change={change} drawing={marking} setDrawing={setDrawing}>
           <video ref={video} src={`${base}/clip/${clip}`} muted loop autoPlay playsInline />
+          {shown && <div className="crop still" ref={box} />}
         </Source>
-        <p className="ce-hint">{marking ? 'Drag a box around the facecam.' : CAM_LAYOUTS.includes(edit.layout) ? <>Drag the yellow box onto the facecam and the white box onto the gameplay. <button onClick={() => setDrawing(true)}>Redraw facecam box</button></> : edit.layout === 'fill' ? 'Drag the white box onto the part to show.' : 'The whole picture shows, with a blurred copy behind it.'}</p>
-      </div>
-      <canvas ref={canvas} width={W / 3} height={H / 3} aria-label="How the tall video will look" />
+      </figure>
+      <figure className="lay-phone">
+        <figcaption>On a phone</figcaption>
+        <div><canvas ref={canvas} width={W / 2} height={H / 2} aria-label="How the tall video will look" />{on && finding ? <p role="status">Finding the person</p> : needsBox && <p>Mark the facecam to see this</p>}</div>
+      </figure>
     </div>
-    <div className="ce-card-buttons">
-      <button className="primary ce-save" disabled={busy || needsBox || marking} onClick={() => onUse({ type: 'frame', layout: edit.layout, cam: edit.cam, game: edit.game, camTop: edit.camTop, camShare: edit.camShare ?? undefined, pip: edit.pip || LOOK.pip }, edit.cam, s.clip.login)}>Use this layout</button>
-      <button className="ce-follow" disabled={busy} aria-pressed={follows} title={follows ? 'Press to stop following' : 'Fills the screen and moves the crop with whoever is in the video. Only the crop changes.'} onClick={onFollow}><ScanFace size={16} />{follows ? 'Following the person' : 'Follow the person'}</button>
+    <p className="lay-say" role="status">{fail ? <span className="bad">{fail}</span> : marking ? (look.kind === 'camera' ? 'If there is a facecam after all, drag a box around it on your clip.' : 'Drag a box around the facecam on your clip.') : on ? (shown ? `Playing the first ${Math.round(shown.to - shown.from)} seconds with auto reframe on.` : finding ? 'Finding the person in the first seconds.' : 'Nobody was found in the first seconds, so the picture stays in the middle there.') : cams ? <>Drag the Facecam box onto the facecam{edit.layout !== 'cam' && ', and the other box onto the gameplay'}.<button onClick={() => { touched.current = true; setDrawing(true); }}>Draw the facecam box again</button></> : fills ? 'Drag the box on your clip to choose the part that shows.' : 'The whole picture shows, with a blurred copy behind it.'}</p>
+    <div className="lay-steps">
+      <section aria-labelledby="lay-1">
+        <h3 id="lay-1"><b>1</b>Layout</h3>
+        <div className="layouts">{Object.entries(LAYOUTS).map(([k, l]) => <button key={k} aria-pressed={edit.layout === k} onClick={() => pick(k)}><LayoutIcon k={k} /><span>{l}</span></button>)}</div>
+        {why && <p className="ce-hint">{why}</p>}
+      </section>
+      <section aria-labelledby="lay-2">
+        <h3 id="lay-2"><b>2</b><label htmlFor="lay-auto">Auto reframe</label><input id="lay-auto" type="checkbox" role="switch" className="switch" checked={on} disabled={!fills} onChange={(e) => { touched.current = true; setAuto(e.target.checked); }} /></h3>
+        <p className="ce-hint">{fills ? 'Moves the picture with the person, so they stay in view.' : 'Works with Fill the screen.'}</p>
+        {on && <div className="lay-options">
+          <Seg label="Movement" value={pace} options={[['calm', 'Slow'], ['normal', 'Normal'], ['tight', 'Fast']]} onChange={(v) => setSettings({ followPace: v })} />
+          <Seg label="How close" value={close} options={[[1, 'Wide'], [1.2, 'Closer'], [1.4, 'Closest']]} onChange={(v) => setSettings({ followClose: v })} />
+          <Seg label="Two people" value={both} options={[[true, 'Keep both'], [false, 'Just one']]} onChange={(v) => setSettings({ followBoth: v })} />
+        </div>}
+      </section>
+    </div>
+    <div className="lay-go">
       <button onClick={onClose}>Back to the timeline</button>
-      <p className="ce-hint">{needsBox || marking ? 'Draw the facecam box first, then use this layout.' : 'Nothing changes in your video until you press Use this layout.'}</p>
+      <p className="ce-hint">{needsBox || marking ? 'Mark the facecam first, then use this layout.' : 'Your video changes only when you press Use this layout.'}</p>
+      <button className="primary ce-save" disabled={busy || needsBox || marking} onClick={use}>Use this layout</button>
     </div>
-  </div>;
+  </div></div>;
 }

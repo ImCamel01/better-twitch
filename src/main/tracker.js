@@ -14,6 +14,7 @@ const { fileFor } = require('./saves');
 const { isKickVod, madeClips: kickClips } = require('./kick-vod');
 const { clean } = require('./names');
 const { isKick, slugOf, SLUG } = require('./kick');
+const { streamClips } = require('./stream-clips');
 
 const LIGHT_WINDOW = 10 * 60000;
 // The streamers being followed. Everything a person can set is in prefs-moments.js.
@@ -37,6 +38,8 @@ class Tracker {
     }
     return this.prefList;
   }
+  // Moment finder only works for streamers it was turned on for.
+  finding(name) { const s = this.core.settings; return s.momentEveryone || s.scouts.includes(name); }
   wanted(m) { return !this.core.settings.momentHide.includes(m.type); }
 
   // Called with every new recorder and chat feed.
@@ -84,8 +87,9 @@ class Tracker {
     m.id = `${t.name}-${m.id}`;
     if (t.dismissed?.has(m.id) || (!this.wanted(m) && !t.moments.some((x) => x.id === m.id))) return;
     t.moments = [...t.moments.filter((x) => x.id !== m.id), m];
+    // The timeline's score needs chat judged either way. Without Moment finder nothing is shown, told or saved.
+    if (!this.finding(t.name)) return;
     this.core.send('moment', { channel: t.name, moment: m });
-    if (!this.core.settings.momentWatched && !this.core.settings.scouts.includes(t.name)) return;
     t.tail?.hold(m.start - this.spare, m.end + this.spare);
     if (!m.live) this.save(t, m).catch((e) => console.error('moment', t.name, e.message));
   }
@@ -97,7 +101,7 @@ class Tracker {
     this.waiting.add(m.id);
     try {
       for (let i = 0; i < 90 && !done(); i++) { t.tail?.hold(from, to); await new Promise((r) => setTimeout(r, 1000)); }
-      if (t.gone || t.dismissed?.has(m.id)) return;
+      if (t.gone || t.dismissed?.has(m.id) || !this.finding(t.name)) return;
       if (t.tail) await new Promise((r) => setTimeout(r, 5000)); // its list is read every few seconds
       const info = core.info.get(t.name), live = info?.live, file = path.join(this.finds.dir, `${m.id}.mp4`);
       const r = await core.withTmp(async (dir) => {
@@ -118,7 +122,8 @@ class Tracker {
     } finally { this.waiting.delete(m.id); }
   }
 
-  list(name) { return this.on.get(name)?.moments || []; }
+  // What was noticed before it was turned on is there at once, as long as it's still in the recording.
+  list(name) { const on = this.finding(name); return (this.on.get(name)?.moments || []).filter((m) => on || m.kind === 'mark').sort((a, b) => a.at - b.at); }
   mark(name, at) {
     const t = this.on.get(name), end = t?.rec.segments.at(-1), m = { id: crypto.randomUUID(), kind: 'mark', type: 'mark', at, start: at - 25000, end: Math.min(at + 10000, end ? end.pdt + end.dur * 1000 : at), score: 0, strength: 0, word: '', title: 'You marked this', reasons: [], live: false };
     if (t) t.moments = [...t.moments, m];
@@ -143,15 +148,20 @@ class Tracker {
   }
 
   // Clips other people made of one stream. Asked again at most once a minute.
-  madeBy(video, fresh = 60000) {
+  // Fails quietly for the timeline; `say` passes the reason on when there is nothing to show instead.
+  madeBy(video, fresh = 60000, say = false) {
     const c = this.clips.get(video);
-    if (c && Date.now() - c.at < fresh) return c.list;
-    const last = c?.list || Promise.resolve([]), list = (isKickVod(video) ? kickClips(this.core.kick, video) : this.core.twitch.madeClips(video)).catch(() => last);
-    this.clips.set(video, { at: Date.now(), list });
-    return list;
+    if (c && Date.now() - c.at < (c.many ? Math.max(fresh, 300000) : fresh)) return c.list; // a stream with over 500 clips takes many calls
+    const last = c?.list || Promise.resolve([]), asked = (isKickVod(video) ? kickClips(this.core.kick, video) : this.core.twitch.madeClips(video));
+    const kept = asked.catch(() => last);
+    const now = { at: Date.now(), list: kept };
+    this.clips.set(video, now);
+    asked.then((l) => { now.many = l.length > 500; }, () => {});
+    asked.catch(() => { if (this.clips.get(video)?.list === kept) this.clips.set(video, { at: 0, list: last }); }); // so the next one asks again
+    return say ? asked.catch(async (e) => { const l = await last; if (l.length) return l; throw e; }) : kept;
   }
   async madeLive(t) {
-    if (t.name.startsWith('kick~')) return [];
+    if (isKick(t.name)) return [];
     if (!t.archive || Date.now() - t.archiveAt > 10 * 60000) { t.archiveAt = Date.now(); t.archive = this.core.twitch.archiveOf(t.name).catch(() => null); }
     const a = await t.archive;
     // Past streams start about 3 s after the time Twitch gives for the stream, and the recorder knows the real one.
@@ -166,7 +176,7 @@ class Tracker {
     const made = (await this.madeLive(t)).filter((c) => c.at >= from && c.at <= to);
     const series = (k) => t.series.row(k, from, to), any = (k) => { const r = series(k); return r.counts.some(Boolean) ? row(k, r) : null; };
     return { from, to, done: false, rows: inOrder([
-      row('spikes', { ...series('spikes'), top: 100, line: LEVELS[this.core.settings.momentLevel] || LEVELS.normal, items: ranked(t.moments.filter((m) => m.at >= from)) }),
+      row('spikes', { ...series('spikes'), top: 100, line: LEVELS[this.core.settings.momentLevel] || LEVELS.normal, items: ranked(this.list(login).filter((m) => m.at >= from)) }),
       made.length ? row('clips', { items: dots(made) }) : null,
       row('messages', series('messages')), row('chatters', series('chatters')), any('funny'), any('hype'), any('shock'),
       loudRow(t.levels, from, to), viewerRow(seen, from, to),
@@ -205,7 +215,7 @@ class Tracker {
   radar() {
     const { core } = this, now = Date.now();
     return {
-      scouts: [...new Set([...core.settings.scouts, ...this.on.keys()])].map((login) => {
+      scouts: [...new Set([...core.settings.scouts, ...[...this.on.keys()].filter((n) => this.finding(n))])].map((login) => {
         const t = this.on.get(login), c = core.info.get(login), s = t?.series.row('messages', now - 10 * 60000, now - 5000);
         return { login, name: c?.name || login, avatar: c?.avatar, live: c?.live || null, scouting: core.settings.scouts.includes(login), on: !!t, light: !!t?.rec.light, watching: core.watching === login, status: t?.rec.status || null,
           ready: t ? now - t.finder.began > 70000 : false, chat: s ? s.counts : [], score: t?.now || 0, found: t?.moments.length || 0 };
@@ -240,6 +250,9 @@ const momentsApi = (core) => {
     vodMoments: (id) => tracker.vod(id)?.result() ?? null,
     // What viewers already clipped from a past stream: ready at once, unlike reading the chat.
     vodClips: async (id) => [...await (isKickVod(id) ? tracker.madeBy(id, 300000) : core.twitch.madeClips(id))].sort((a, b) => b.views - a.views),
+    streamClips: (name) => streamClips(core, String(name).toLowerCase()),
+    moments: (name) => tracker.list(name),
+    findInVod: (id) => tracker.vod(id)?.turnOn(),
     radar: () => tracker.radar(),
     finds: (filter) => tracker.finds.list(filter),
     findClip: (id, cut) => tracker.clip(id, cut),

@@ -115,10 +115,22 @@ const SORT = {
 };
 const recentFirst = (a, b) => new Date(b.lastStreamAt || 0) - new Date(a.lastStreamAt || 0);
 
+// On a very wide window the big picture would grow taller than the page, so other live streams stand next to it instead.
+const WIDTHS = [[2200, 8], [1700, 6]].map(([px, n]) => [window.matchMedia(`(min-width: ${px}px)`), n]);
+const roomFor = () => WIDTHS.find(([m]) => m.matches)?.[1] || 0;
+// How many fit there: 8, 6 or none.
+export function useWide() {
+  const [n, set] = useState(roomFor);
+  useEffect(() => { const h = () => set(roomFor()); h(); for (const [m] of WIDTHS) m.addEventListener('change', h); return () => { for (const [m] of WIDTHS) m.removeEventListener('change', h); }; }, []);
+  return n;
+}
+// How many of the biggest streams open the page when nobody you follow is live.
+export const leadCount = (list, wide) => Math.min(list?.length || 0, 1 + wide);
+
 export function LiveWall({ list, more = 12 }) {
   const [all, setAll] = useState(false), shown = all ? list : list.slice(0, more);
-  const missed = useMissed(), some = missed.list.length > 0, beside = some ? 0 : 2, [first, ...rest] = shown;
-  return <><div className={`wall ${some || rest.length ? '' : 'alone'}`}><LeadCard key={first.login} c={first} />{some ? <Missed got={missed} /> : rest.length > 0 && <div className="beside">{rest.slice(0, beside).map((c) => <LiveCard key={c.login} c={c} />)}</div>}</div>
+  const missed = useMissed(), some = missed.list.length > 0, [first, ...rest] = shown, room = useWide(), wide = room > 0 && rest.length > 1, beside = wide ? room : some ? 0 : 2;
+  return <><div className={`wall ${some || rest.length ? '' : 'alone'} ${wide ? `wide ${some ? 'some' : ''}` : ''}`}><LeadCard key={first.login} c={first} />{wide && <div className="next-to" data-n={Math.min(rest.length, beside)}>{rest.slice(0, beside).map((c) => <LiveCard key={c.login} c={c} />)}</div>}{some ? <Missed got={missed} /> : !wide && rest.length > 0 && <div className="beside">{rest.slice(0, beside).map((c) => <LiveCard key={c.login} c={c} />)}</div>}</div>
     {rest.length > beside && <div className="grid wide">{rest.slice(beside).map((c) => <LiveCard key={c.login} c={c} />)}</div>}
     {list.length > shown.length && <button className="fit" onClick={() => setAll(true)}>Show all {list.length} live</button>}</>;
 }
@@ -191,11 +203,11 @@ const Part = ({ children }) => children || null;
 
 // top: the biggest streams, for when nobody in the list is live.
 export function IncognitoHome({ popular, top }) {
-  const { account } = useApp(), { to, busy } = useMode(), { live, off } = useFollows();
+  const { account } = useApp(), { to, busy } = useMode(), { live, off } = useFollows(), wide = useWide();
   return <>
     <header className="me hidden"><HatGlasses size={20} /><div className="grow"><h1>You're incognito</h1><p>{account.expired ? 'Twitch signed you out, so your account is not being used. Log in again to get your streamers back.' : 'No Twitch account is being used. Log in to see your own streamers here instead.'}</p></div>
       <button className="ghost" disabled={busy} onClick={() => to('account')}><ArrowLeftRight size={16} />{account.hasLogin ? 'Use my account' : 'Log in to Twitch'}</button></header>
-    {!live.length && top?.length > 0 && <LiveWall list={top.slice(0, 1)} />}
+    {!live.length && top?.length > 0 && <LiveWall list={top.slice(0, leadCount(top, wide))} />}
     {live.length > 0 && <section aria-label="Live now, from your list in this app"><LiveWall list={[...live].sort(SORT.viewers)} /></section>}
     {popular}
     {off.length > 0 && <Offline title="Not live, from your list in this app" list={[...off].sort(recentFirst)} />}

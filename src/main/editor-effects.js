@@ -136,6 +136,12 @@ function follow(doc, c, s, keys, size) {
     put(sec, whole ? 'ease-in-out' : keys[n]?.[4] === 2 ? 'hold' : undefined);
     if (on && !whole && next != null) for (let t = sec + 0.1; t < next - 0.05; t += 0.1) put(t);
   });
+  // Before a jump the camera holds. Written 1 ms before it, the hold can round onto the jump and get lost, and the jump becomes a slide:
+  // so the key it has been resting on since holds instead, or else it is kept a little further away.
+  for (let i = steps.length - 2; i > 0; i--) {
+    const q = steps[i], p = steps[i - 1]; if (q.ease !== 'hold') continue;
+    if (!p.ease && ['x', 'y', 'size'].every((k) => Math.abs(p[k] - q[k]) < 0.01)) { p.ease = 'hold'; steps.splice(i, 1); } else q.t = Math.max(p.t, Math.min(q.t, round(steps[i + 1].t - 0.005)));
+  }
   const same = (k) => steps.every((x) => Math.abs(x[k] - steps[0][k]) < 0.5), sized = steps.some((x) => Math.abs(x.size - steps[0].size) > 0.004), slid = !same('x') || !same('y');
   const added = effects(doc, c), motion = M.readMotion(c, doc.keyframes);
   delete motion.translate; delete motion.scale;

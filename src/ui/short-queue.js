@@ -47,7 +47,7 @@ async function work() {
       if (!j.edit && s.fresh) edit = tidy({ ...edit, ...j.look, tag: j.look ? { ...j.look.tag, text: j.look.tag.text || edit.tag.text } : edit.tag, captions: { ...(j.look || edit).captions, on: !!j.captions }, hook: { ...(j.look || edit).hook, on: !!j.hook } }, s.clip.duration);
       const needs = (edit.captions.on || edit.audio.bleep !== 'off' || (!j.edit && s.fresh && s.prefs.autoCut)) && !words;
       if (needs) { set(id, { state: 'listening' }); words = await call('shortListen', j.clip).catch((e) => { if (/no sound/.test(e.message)) return []; throw e; }); }
-      if (!j.edit && s.fresh && s.prefs.autoCut && words?.length) edit = tidy({ ...edit, parts: tighten(edit.parts, words, s.prefs.gap) }, s.clip.duration);
+      if (!j.edit && s.fresh && s.prefs.autoCut && words?.length) edit = tidy({ ...edit, parts: tighten(edit.parts, words, s.prefs.gap, 0.15, await call('shortQuiet', j.clip).catch(() => null)) }, s.clip.duration);
       if (stopped()) continue;
       job = await call('shortBegin');
       if (stopped()) { await call('shortCancel', job); continue; }

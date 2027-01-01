@@ -9,22 +9,27 @@ const { tools, run, graphFromFile } = require('./tools');
 const { fileFor, factsOf, release } = require('./saves');
 const { probe } = require('./cutter');
 const { Speech } = require('./speech');
+const { Sounds } = require('./sounds');
 const { isOwn, goneText } = require('./library-query');
 const M = require('./short-model');
+const { hearing } = require('./hearing');
+const cuts = require('./cuts');
 
 const f3 = (x) => Number(x).toFixed(3);
 const rect = (r) => `${r.w}:${r.h}:${r.x}:${r.y}`;
 
 // A part that follows the person: the picture sized and slid along its keys. Times are the part's own, as it plays.
-function following(edit, p, width, height, v) {
+function following(edit, p, width, height, v, fps) {
   const [W, H] = M.dims(edit), keys = edit.follow, cuts = [p.a, ...keys.map((k) => k[0]).filter((t) => t > p.a && t < p.b), p.b], near = 0.0005;
+  // `fps` shows a new shot up to half a picture early, so the camera has to jump that early too (its keys are 2 ms before the shot).
+  const jump = (b) => f3(Math.max(0, (b + 0.002 - p.a) / p.speed - 0.5 / fps));
   const along = (pick) => {
     let out = f3(pick(M.placed(edit, p, width, height, p.a + near)));
     for (let i = 1; i < cuts.length; i++) {
       const [a, b] = [cuts[i - 1], cuts[i]], from = pick(M.placed(edit, p, width, height, a + near)), to = pick(M.placed(edit, p, width, height, b - near)), next = i < cuts.length - 1 ? pick(M.placed(edit, p, width, height, b + near)) : to;
       const s = (t) => f3((t - p.a) / p.speed), K = `clip((t-${s(a)})/${f3(Math.max(0.001, (b - a) / p.speed))},0,1)`, eased = keys.findLast((k) => k[0] <= a + near)?.[4] === 1;
       if (Math.abs(to - from) > 0.3) out += `+${f3(to - from)}*${eased ? `(${K}*${K}*(3-2*${K}))` : K}`;
-      if (Math.abs(next - to) > 0.3) out += `+${f3(next - to)}*gte(t,${s(b)})`;
+      if (Math.abs(next - to) > 0.3) out += `+${f3(next - to)}*gte(t,${jump(b)})`;
     }
     return out.replaceAll('+-', '-');
   };
@@ -33,13 +38,16 @@ function following(edit, p, width, height, v) {
   return { blur, picture: blur ? `${scale},setsar=1[${v}0]` : `${scale},crop=${W}:${H}:x='clip(-(${x}),0,iw-ow)':y='clip(-(${y}),0,ih-oh)',setsar=1,format=yuv420p[${v}]`, over: `overlay=x='${x}':y='${y}':eval=frame,format=yuv420p[${v}]` };
 }
 
+// A cut in the sound clicks unless both its sides are faded for a moment. Where a part goes straight on into the next there is no cut.
+const soft = (p) => { const d = Math.min(cuts.FADE, p.len / 4); return `${p.fresh ? `,afade=t=in:d=${f3(d)}` : ''}${p.on ? '' : `,afade=t=out:st=${f3(p.len - d)}:d=${f3(d)}`}`; };
+
 // One ffmpeg graph for the whole short. Input i is part i; the text layer comes last.
 function graph(edit, tm, { width, height, sound, words, size = 1080 }) {
   const out = [], n = tm.parts.length, [W, H] = M.dims(edit);
   for (const p of tm.parts) {
-    const v = `v${p.i}`, on = edit.follow && M.layoutOf(edit, p) === 'fill' ? following(edit, p, width, height, v) : null, { blur, items } = on ? { blur: on.blur, items: [null] } : M.boxes(edit, p, width, height), need = items.length + (blur ? 1 : 0);
+    const v = `v${p.i}`, on = edit.follow && M.layoutOf(edit, p) === 'fill' ? following(edit, p, width, height, v, tm.fps) : null, { blur, items } = on ? { blur: on.blur, items: [null] } : M.boxes(edit, p, width, height), need = items.length + (blur ? 1 : 0);
     const taps = Array.from({ length: need }, (_, k) => `[${v}s${k}]`);
-    out.push(`[${p.i}:v]setpts=(PTS-STARTPTS)/${p.speed},fps=${tm.fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${p.frames},setpts=PTS-STARTPTS${need > 1 ? `,split=${need}` : ''}${taps.join('')}`);
+    out.push(`[${p.i}:v]setpts=PTS/${p.speed},fps=${tm.fps}:start_time=0,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${p.frames},setpts=PTS-STARTPTS${need > 1 ? `,split=${need}` : ''}${taps.join('')}`);
     const scaled = (it, k) => `${taps[k]}crop=${rect(it.src)},scale=${it.dst.w}:${it.dst.h}:flags=bicubic,setsar=1`;
     if (blur) {
       const s = M.boxes({ ...edit, layout: 'fill', follow: null, game: { x: 0.5, y: 0.5, zoom: 1 } }, { zoom: 1 }, width, height).items[0].src;
@@ -55,7 +63,7 @@ function graph(edit, tm, { width, height, sound, words, size = 1080 }) {
     if (sound) {
       const quiet = edit.audio.bleep === 'off' ? [] : words.filter((x) => M.bleeped(x) && x.t < p.b && x.t + x.d > p.a).map((x) => `between(t,${f3(x.t - p.a)},${f3(x.t + x.d - p.a)})`);
       const speed = []; for (let s = p.speed; s !== 1;) { const x = Math.min(2, Math.max(0.5, s)); speed.push(`atempo=${x}`); s /= x; }
-      out.push(`[${p.i}:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo${quiet.length ? `,volume=0:enable='${quiet.join('+')}'` : ''}${speed.length ? `,${speed.join()}` : ''},apad,atrim=end=${f3(p.len)},asetpts=PTS-STARTPTS[a${p.i}]`);
+      out.push(`[${p.i}:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo${quiet.length ? `,volume=0:enable='${quiet.join('+')}'` : ''}${speed.length ? `,${speed.join()}` : ''},apad,atrim=end=${f3(p.len)},asetpts=PTS-STARTPTS${soft(p)}[a${p.i}]`);
     }
   }
   const each = tm.parts.map((p) => `[v${p.i}]${sound ? `[a${p.i}]` : ''}`).join('');
@@ -119,6 +127,7 @@ function shortsApi(core) {
 
   const speech = new Speech(core.dataDir, (s) => core.send('speech', s));
   core.speech = speech;
+  core.sounds = new Sounds(core, (s) => core.send('sounds', s));
   const history = () => ({ last: null, streamers: {}, saved: [], ...core.settings.shorts }); // looks used and named
   const prefs = () => { const p = M.prefsOf(core.settings); M.setSwears(p); return p; };
   const keep = (p) => { core.settings.shorts = { ...history(), ...p }; core.save(); };
@@ -131,9 +140,13 @@ function shortsApi(core) {
     const edit = M.tidy(saved || { ...look, title: c.hook || '', cam: core.settings.cams[c.login] }, c.duration);
     if (!saved && !edit.tag.text) edit.tag.text = isOwn(c) ? '' : `twitch.tv/${c.login || ''}`;
     const words = r?.words ? JSON.parse(r.words) : null;
-    if (!saved && p.autoCut && words?.length) edit.parts = M.tighten(edit.parts, words, p.gap);
     const { chat, ...clip } = c;
     return { clip, fps: fpsOf(c, p.fps), prefs: p, edit, fresh: !saved, words, ready: speech.ready };
+  };
+
+  const quiet = async (id, words = row(id)?.words && JSON.parse(row(id).words)) => {
+    const sound = core.settings.keepSounds === false ? null : await hearing(need(id).file);
+    return sound && cuts.quietRuns(sound, words || []);
   };
 
   return {
@@ -152,7 +165,13 @@ function shortsApi(core) {
       await fsp.rm(path.join(core.thumbDir, `${id}.jpg`), { force: true });
       core.send('library', {});
     },
-    shortGet: get,
+    shortGet: async (id) => {
+      const s = get(id);
+      if (s.fresh && s.prefs.autoCut && s.words?.length) s.edit.parts = M.tighten(s.edit.parts, s.words, s.prefs.gap, 0.15, await quiet(id, s.words));
+      return s;
+    },
+    // Where nothing at all is heard, for cutting silence: [[from, to]], or null to go by the words alone.
+    shortQuiet: (id) => quiet(id),
     shortSave: (id, edit) => { put(id, 'edit', M.tidy(edit, need(id).duration)); },
     shortDrafts: () => db.prepare('SELECT c.id, c.title, c.channel, c.duration FROM shorts s JOIN clips c ON c.id = s.clip_id WHERE s.edit IS NOT NULL').all(),
     shortWords: (id, words) => { need(id); put(id, 'words', words && words.map(({ t, d, w, bleep, key }) => ({ t: Number(t), d: Number(d), w: String(w), ...(bleep === undefined ? {} : { bleep: !!bleep }), ...(key === undefined ? {} : { key: !!key }) }))); },
@@ -198,4 +217,4 @@ function shortsApi(core) {
   };
 }
 
-module.exports = { shortsApi, render, graph };
+module.exports = { shortsApi, render, graph, soft };

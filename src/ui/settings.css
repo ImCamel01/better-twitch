@@ -19,3 +19,7 @@
 .tree ul { list-style: none; padding: 0; margin-top: 4px; } .tree ul ul { margin: 0 0 0 7px; padding-left: 16px; border-left: 1px solid var(--line); } .tree li { color: var(--dim); overflow-wrap: anywhere; line-height: 1.7; } .tree li.folder { color: var(--text); font-weight: 550; } .tree li.folder li:not(.folder) { font-weight: 400; }
 @media (max-width: 1080px) { .settings-page { grid-template-columns: 200px minmax(0, 1fr); } .settings-body > div { padding-inline: 20px; } }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+
+/* what each choice of a setting means */
+.setting .each { margin: 10px 0 0; display: grid; gap: 9px; max-width: 62ch; } .setting .each > div { padding-left: 12px; border-left: 2px solid var(--line); color: var(--dim); font-size: 13px; line-height: 1.45; } .setting .each dt { font-weight: 580; } .setting .each dd { margin: 0; } .setting .each .on { border-color: var(--text); } .setting .each .on dt { color: var(--text); } .setting .each .risky.on { border-color: #e2a75a; } .setting .each .risky.on dd { color: #e2a75a; }
+.setting:has(.each) { align-items: flex-start; }

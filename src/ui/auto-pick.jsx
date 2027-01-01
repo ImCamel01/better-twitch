@@ -2,15 +2,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, FolderOpen, Link2, Monitor, Plus, Search, TriangleAlert, X } from 'lucide-react';
 import { call, date, time, useApp, useEvent } from './lib.jsx';
-import { DownloadDialog } from './home.jsx';
+import { DownloadDialog, YoutubeNote, startYoutube } from './home.jsx';
 import { isOwn, siteOf } from '../main/library-query.js';
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const FROM = [['all', 'All', () => true], ['twitch', 'Twitch', (c) => siteOf(c) === 'twitch'], ['kick', 'Kick', (c) => siteOf(c) === 'kick'], ['downloads', 'Downloads', (c) => ['twitch', 'kick'].includes(c.source)], ['own', 'My computer', isOwn]];
+const FROM = [['all', 'All', () => true], ['twitch', 'Twitch', (c) => siteOf(c) === 'twitch'], ['kick', 'Kick', (c) => siteOf(c) === 'kick'], ['youtube', 'YouTube', (c) => siteOf(c) === 'youtube'], ['downloads', 'Downloads', (c) => ['twitch', 'kick', 'youtube'].includes(c.source)], ['own', 'My computer', isOwn]];
 const PAGE = 60;
 const coming = []; // downloads started from a pasted link here, picked on their own once they are in
 
-export function Pick({ picked, setPicked, runs, onNext, onSkip, blocked, ai }) {
+export function Pick({ picked, setPicked, runs, onNext, onSkip, blocked }) {
   const { base, toast, downloads } = useApp(), [clips, setClips] = useState(null), [q, setQ] = useState(''), [from, setFrom] = useState('all'), [room, setRoom] = useState(PAGE);
   const [over, setOver] = useState(false), [adding, setAdding] = useState(0), [bad, setBad] = useState([]), [link, setLink] = useState(''), [ask, setAsk] = useState(null), [looking, setLooking] = useState(false);
   const load = () => call('clipList', { q, status: 'active' }).then(setClips, (e) => toast({ text: e.message, bad: true }));
@@ -32,7 +32,8 @@ export function Pick({ picked, setPicked, runs, onNext, onSkip, blocked, ai }) {
       const r = await call('open', link);
       if (r.kind === 'clip') coming.push(await call('download', { url: r.url }));
       else if (r.kind === 'vod') setAsk({ ...await call('linkInfo', link), at: r.at });
-      else throw new Error('Paste a link to a past stream or a clip on Twitch or Kick.');
+      else if (r.kind === 'video') { const i = await startYoutube(r, (id) => coming.push(id)); if (i) setAsk({ ...i, at: r.at }); }
+      else throw new Error('Paste a link to a past stream or a clip on Twitch or Kick, or to a YouTube video.');
       setLink('');
     } catch (e) { setBad([e.message]); }
     setLooking(false);
@@ -64,12 +65,13 @@ export function Pick({ picked, setPicked, runs, onNext, onSkip, blocked, ai }) {
   const toggle = (c) => { if (picked.some((x) => x.id === c.id)) setPicked(picked.filter((x) => x.id !== c.id)); else if (c.gone) toast({ text: c.gone, bad: true }); else take([c]); };
   return <>
     <div className="auto-scroll">
-      <div className="auto-title"><h1>What should {ai} cut up?</h1></div>
+      <div className="auto-title"><h1>What should Harvest auto clip?</h1></div>
       <section className="auto-new-box" data-busy={adding > 0 || undefined}>
         <div className="auto-fan" aria-hidden="true">{[1, 0, 2].map((n) => { const c = (clips || [])[n]; return <i key={n} style={c && { backgroundImage: `url(${base}/thumb/${c.id})` }} />; })}</div>
-        <div><h2>New auto clips</h2><p>Drop a video here, paste a Twitch or Kick link, or pick from your Library below.</p>
+        <div><h2>New auto clips</h2><p>Drop a video here, paste a Twitch, Kick or YouTube link, or pick from your Library below.</p>
           <form className="row" onSubmit={(e) => { e.preventDefault(); if (link.trim()) paste(); }}><label className="search"><Link2 size={16} /><input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Paste a link" aria-label="Paste a link" /></label>{link.trim() && <button className="primary" disabled={looking}>{looking ? 'Looking it up' : 'Get it'}</button>}
             <button type="button" className="auto-drop" onClick={choose} disabled={adding > 0}>{adding > 0 ? <><i className="auto-spin" />Adding your {adding > 1 ? 'videos' : 'video'}</> : <><FolderOpen size={16} />Choose a file</>}</button></form>
+          <YoutubeNote link={link} />
           {fetching.map((d) => <p key={d.id} className="auto-coming" role="status"><i className="auto-spin" /><span className="cut">{d.title && !/^https?:/.test(d.title) ? d.title : 'Your link'}</span><span className="num">{d.state === 'running' && d.percent > 0 ? `${Math.round(d.percent)}%` : 'getting ready'}</span></p>)}</div>
       </section>
       <div className="auto-title auto-from"><h2>From your Library</h2>

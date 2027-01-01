@@ -3809,6 +3809,25 @@ async function giveWay(list) {
   }
 }
 
+/** How long a sound takes to come and go at a cut (s): cut dead, it clicks. */
+const SOFT = 0.02;
+/**
+ * The sounds with a short fade at every edge that is a cut, of the sound alone: the picture cuts hard. Not where a clip was
+ * only split and goes straight on, nor at the start of a file, whose first hit would be dulled.
+ */
+function softened(list) {
+  const long = (s) => (s.to - s.from) / s.speed, near = (a, b) => Math.abs(a - b) < 0.002;
+  const goes = (a, b) => a.src === b.src && (a.stream ?? 1) === (b.stream ?? 1) && !a.reverse && !b.reverse && near(a.at + long(a), b.at) && near(a.to, b.from);
+  /* by the second they start in, so many cuts stay quick */
+  const starts = new Map(), ends = new Map(), put = (m, t, s) => { const k = Math.round(t * 10); m.set(k, [...(m.get(k) ?? []), s]); }, about = (m, t) => { const k = Math.round(t * 10); return [k - 1, k, k + 1].flatMap((x) => m.get(x) ?? []); };
+  for (const s of list) { put(starts, s.at, s); put(ends, s.at + long(s), s); }
+  return list.map((s) => {
+    const d = Math.min(SOFT, long(s) / 4);
+    const a = (s.reverse || s.from > 0.001) && !about(ends, s.at).some((b) => b !== s && goes(b, s)) ? d : 0, b = !about(starts, s.at + long(s)).some((n) => n !== s && goes(s, n)) ? d : 0;
+    return a || b ? { ...s, fade: [Math.max(s.fade?.[0] ?? 0, a), Math.max(s.fade?.[1] ?? 0, b)] } : s;
+  });
+}
+
 /**
  * The film's sound: each sound clip's and each video's own, placed where its clip sits (`clip`: whose), and a film's in
  * the film: each of its sounds, cut to the part of it the clip plays, where that part sits here, as loud as it is
@@ -3870,7 +3889,7 @@ async function hear() {
   }
   await giveWay(list);
   /* one cut in two and left where it was goes on through the cut */
-  const heard = list.map((one) => one.sound);
+  const heard = softened(list.map((one) => one.sound));
   sounds.length = 0;
   for (const s of heard.some((one) => one.chain) ? joinSounds(heard) : heard) sounds.push(s);
 }

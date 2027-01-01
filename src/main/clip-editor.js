@@ -18,7 +18,7 @@ const { move, left } = require('./projects-move');
 const chat = require('./editor-chat');
 const M = require('./short-model');
 const cutter = require('./cutter');
-const { styleCaptions } = require('./editor-actions');
+const A = require('./editor-actions'), { styleCaptions } = A;
 const { cardText, cardSize, titlePage } = require('./card-look');
 const P = require('./caption-presets');
 const captionsApi = require('./captions-api');
@@ -495,7 +495,7 @@ class ClipEditor {
 
   facts(meta) {
     const c = (meta.clips[0] && this.core.library.get(meta.clips[0].id)) || {};
-    return { streamer: c.channel || null, site: c.login ? (c.login.startsWith('kick~') ? 'Kick' : 'Twitch') : null, chat: meta.chat || [], clips: meta.clips.map((x) => ({ id: x.id, title: x.title, duration: x.duration })) };
+    return { streamer: c.channel || null, site: c.login ? (c.login.startsWith('youtube~') ? 'YouTube' : c.login.startsWith('kick~') ? 'Kick' : 'Twitch') : null, chat: meta.chat || [], clips: meta.clips.map((x) => ({ id: x.id, title: x.title, duration: x.duration })) };
   }
   // Opens an edit in the view and returns what the page around it shows. One at a time, so the editor's server is started
   // only once, and the newest one asked for wins: an older one still on its way answers { stale: true }.
@@ -849,6 +849,7 @@ class ClipEditor {
       await fsp.copyFile(part, file);
       const { login, channel, stream_key, stream_title, stream_at, game, start_ms, hook } = source;
       const made = await this.core.finishClip(file, { title, login, channel, stream_key, stream_title, stream_at, game, start_ms, hook, source: 'edit', source_ref: id, status: 'ready', tags: ['edited'] });
+      await this.learned(id).catch((e) => console.error('style', e.message));
       this.keep(id, this.meta(id)); // as it is now: it can have been talked about or renamed meanwhile
       const { chat, ...clip } = made;
       end = { state: 'done', clip };
@@ -861,6 +862,14 @@ class ClipEditor {
       this.exporting = null;
       this.core.send('clip-editor', { id, export: { id, name: x.name, ...end } });
     }
+  }
+
+  // An auto clip made in a style, changed here and exported: what was changed teaches that style (style-taste.js).
+  async learned(id) {
+    const { auto, clips } = this.meta(id), card = auto && this.core.taste && this.core.api.autoGet(auto), clip = card?.style && clips.find((c) => c.id === card.clip_id);
+    if (!clip) return;
+    const { doc } = await chat.load(this, id), src = `assets/${clip.name}.mp4`, late = clip.start || 0;
+    this.core.taste.fixed(card, A.mainClips(doc).filter((c) => c.src === src).map((c) => { const s = A.span(c, () => clip.duration); return [s.from + late, s.to + late]; }));
   }
 
   // Ends the editor's server when the app quits.
@@ -904,6 +913,7 @@ class ClipEditor {
       clipEditorChatOpen: (id, n) => chat.openChat(this, id, n),
       clipEditorPicked: () => this.picked(),
       clipEditorChatFiles: () => this.chatFiles(),
+      clipEditorMedia: async (id) => require('./editor-given').inProject(this.dir(id), await fsp.readFile(path.join(this.dir(id), 'film.html'), 'utf8')),
       clipEditorPlan: (id, yes) => chat.answerPlan(this, id, yes),
       clipEditorUndoChat: (id) => chat.undo(this, id),
       clipEditorDo: (id, actions) => chat.perform(this, id, actions),
@@ -916,6 +926,8 @@ class ClipEditor {
       clipEditorQuiet: (id) => chat.quiet(this, id),
       clipEditorBrand: (id, brandId) => this.brand(id, brandId),
       clipEditorFacecam: (id) => chat.facecam(this, this.meta(id)),
+      clipEditorLayoutLook: (id) => chat.layoutLook(this, id),
+      clipEditorReframe: (id, options) => chat.reframePreview(this, id, options),
       // video: the finished video it was asked for from. One the Auto Clipper made has an edit of its own.
       clipEditorFromShort: (clipId, video) => { const s = video && this.core.api.autoList().shorts.find((x) => x.vertical === video); return s ? this.fromAuto(s.id) : this.fromShort(clipId); },
       clipEditorFromAuto: (id) => this.fromAuto(id),

@@ -24,5 +24,5 @@ module.exports = [
   M({ id: 'momentQuality', name: 'Video quality of moments', help: 'Lower quality downloads faster and takes less space.', type: 'choice', default: 0, options: [[0, 'Best there is'], [1080, 'Up to 1080p'], [720, 'Up to 720p'], [480, 'Up to 480p']], advanced: true, words: 'resolution' }),
   M({ id: 'momentSpare', name: 'Spare video on both sides', help: 'Room to make the clip longer when you review it.', type: 'choice', default: 15, options: secs([0, 5, 10, 15, 30, 60]), other: { min: 0, max: 90, unit: 'seconds' }, advanced: true, words: 'padding' }),
   M({ id: 'momentDays', name: 'Keep moments you have not saved for', type: 'number', default: 0, min: 0, max: 365, unit: 'days', zero: 'Until space runs out', advanced: true, words: 'delete old' }),
-  M({ id: 'momentWatched', name: 'Also save moments from streams I open in the player', type: 'switch', default: true, advanced: true }),
+  M({ id: 'momentEveryone', name: 'Use Moment finder on every stream I open', help: 'Off: only on streamers you turned it on for. On: any stream you open too, which fills the space for saved moments much faster.', type: 'switch', default: false, words: 'automatic watched storage' }),
 ];

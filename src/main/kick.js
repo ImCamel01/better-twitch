@@ -34,6 +34,7 @@ class Kick {
     let res;
     try { res = await this.fetcher(host + path, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15000) }); } catch { throw new Error("Couldn't reach Kick. Check your internet and try again."); }
     if (res.status === 404) return null;
+    if (res.status === 429) throw new Error('Kick wants a short break. Try again in a minute.');
     if (!res.ok) throw new Error(res.status === 403 ? 'Kick is turning the app away right now. Try again in a minute.' : `Kick answered ${res.status}.`);
     try { return await res.json(); } catch { throw new Error('Kick sent something the app could not read. Kick is in beta here and they may have changed their site.'); }
   }
@@ -69,12 +70,16 @@ class Kick {
     return formats;
   }
 
-  async top() {
-    const d = await this.get('/stream/livestreams/en?page=1&limit=30&sort=desc');
-    return (d?.data || []).filter((s) => s.channel?.slug).map((s) => ({
+  async top() { return (await this.topPage()).list; }
+
+  async topPage(page = 1) {
+    page = Number(page) || 1;
+    const d = await this.get(`/stream/livestreams/en?page=${page}&limit=30&sort=desc`);
+    const list = (d?.data || []).filter((s) => s.channel?.slug).map((s) => ({
       id: `kick-${s.channel.id}`, login: loginOf(s.channel.slug), name: nameOf(s.channel.user?.username, s.channel.slug), avatar: s.channel.user?.profilepic || s.channel.user?.profile_pic || null, site: 'kick',
       live: { id: `kick-${s.id}`, title: s.session_title || '', viewers: s.viewer_count ?? s.viewers ?? 0, startedAt: when(s.start_time || s.created_at), game: s.categories?.[0]?.name || '', preview: s.thumbnail?.src || s.thumbnail?.url || '' },
     }));
+    return { list, next: d?.next_page_url && list.length ? page + 1 : null };
   }
 
   async search(q) {
@@ -86,17 +91,23 @@ class Kick {
   }
 
   // Twitch's period names, so the channel page needs only one picker.
-  async clips(name, period = 'LAST_WEEK') {
+  async clips(name, period) { return (await this.clipPage(name, period)).list.sort((a, b) => b.views - a.views); }
+
+  // One page: { list, next }. Kick leaves clips from about the last two weeks out of what it shows without a login, so pages can be empty.
+  async clipPage(name, period = 'LAST_WEEK', after = null) {
     const time = { LAST_DAY: 'day', LAST_WEEK: 'week', LAST_MONTH: 'month', ALL_TIME: 'all' }[period] || 'week', slug = slugOf(name);
     if (!SLUG.test(slug)) throw new Error('That is not a Kick channel name.');
     const out = new Map();
+    let cursor = after || '0';
     // Kick often sends an empty first page with a cursor to the next, so follow a few.
-    for (let i = 0, cursor = '0'; i < 6 && out.size < 30 && cursor; i++) {
-      const d = await this.get(`/api/v2/channels/${slug}/clips?cursor=${encodeURIComponent(cursor)}&sort=view&time=${time}`);
+    for (let i = 0; i < 6 && out.size < 30 && cursor; i++) {
+      let d;
+      try { d = await this.get(`/api/v2/channels/${slug}/clips?cursor=${encodeURIComponent(cursor)}&sort=view&time=${time}`); }
+      catch (e) { if (!out.size) throw e; break; } // keep what came, and carry on from here next time
       for (const c of d?.clips || []) out.set(c.id, shapeClip(c, slug));
       cursor = d?.nextCursor || null;
     }
-    return [...out.values()].sort((a, b) => b.views - a.views);
+    return { list: [...out.values()], next: out.size ? cursor : null };
   }
 
   async clip(id) {
@@ -152,7 +163,7 @@ class KickChat extends ChatFeed {
 
 // Calls the window makes. Clips are fetched straight from Kick's clip server, with the ffmpeg the app already has.
 const kickApi = (core) => ({
-  kickTop: () => core.kick.top(),
+  kickTop: (page) => core.kick.topPage(page),
   kickSearch: (q) => core.kick.search(String(q)),
 });
 

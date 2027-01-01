@@ -8,7 +8,9 @@ const { clean, day, parseLink } = require('./names');
 const { fileFor, release } = require('./saves');
 const { parseKickLink, clipHost } = require('./kick');
 const kickVod = require('./kick-vod');
+const { parseYoutubeLink, isYoutube, chosen } = require('./youtube');
 const { tools, run } = require('./tools');
+const { slugIn } = require('./clip-streamers');
 
 const ACTIVE = ['queued', 'running'];
 const stamp = (s) => `${Math.floor(s / 3600)}h${String(Math.floor(s / 60) % 60).padStart(2, '0')}m${String(Math.floor(s % 60)).padStart(2, '0')}s`;
@@ -34,7 +36,8 @@ const downloadsApi = (core) => {
     let last = 0;
     const progress = (p) => { Object.assign(job, p); if (Date.now() - last > 400) { last = Date.now(); push(job); } };
     try {
-      if (parseKickLink(job.url)?.kind === 'vod') await saveKickStream(job, abort.signal, progress);
+      if (isYoutube(job.url)) await saveYoutube(job, abort.signal, progress);
+      else if (parseKickLink(job.url)?.kind === 'vod') await saveKickStream(job, abort.signal, progress);
       else if (parseKickLink(job.url)) await saveKickClip(job, abort.signal, progress);
       else if (job.kind === 'clip') await saveClip(job, abort.signal, progress);
       else if (job.start != null) await savePart(job, abort.signal, progress);
@@ -48,10 +51,13 @@ const downloadsApi = (core) => {
     next();
   }
 
+  // A clip's uploader is whoever made the clip; its channel is the streamer.
+  const streamerOf = (info, clip) => (clip ? info.channel || info.creator : info.uploader || info.channel || info.creator) || 'Twitch';
+
   async function about(job) {
     const info = await core.ytdlp.info(job.url);
     job.title = info.title || job.title;
-    job.name = info.uploader || info.channel || info.creator || 'Twitch';
+    job.name = streamerOf(info, job.kind === 'clip');
     push(job);
     return { info, at: (info.timestamp || Date.now() / 1000) * 1000, game: info.categories?.[0] || info.chapters?.[0]?.title || '' };
   }
@@ -63,11 +69,11 @@ const downloadsApi = (core) => {
   };
 
   async function saveClip(job, signal, progress) {
-    const { info, at, game } = await about(job);
+    const { info, at, game } = await about(job), slug = slugIn(job.url), who = (await core.twitch.clipOwners([slug]).catch(() => ({})))[slug];
+    if (who) { job.name = who.name; push(job); }
     job.file = await fetchFile(job, 'twitchClip', { at, game }, signal, progress);
-    const chan = info.uploader_id || info.channel_id || '';
     const clip = await core.finishClip(job.file, {
-      title: job.title, login: /^[a-z0-9_]+$/.test(chan) && !/^\d+$/.test(chan) ? chan : clean(job.name).toLowerCase(), channel: job.name,
+      title: job.title, login: who?.login || clean(job.name).toLowerCase(), channel: job.name, clipped_by: who ? who.by : info.uploader || '',
       stream_key: `twitch-${job.name}-${day(at)}`, stream_title: 'Twitch clips', stream_at: at, game, source: 'twitch', source_ref: job.url });
     job.clipId = clip.id;
   }
@@ -85,7 +91,27 @@ const downloadsApi = (core) => {
       await run(tools.ffmpeg, ['-hide_banner', '-nostdin', '-y', '-i', c.media, '-c', 'copy', '-movflags', '+faststart', file], { signal });
     } catch (e) { await fs.promises.rm(file, { force: true }); throw e; } finally { release(file); }
     job.file = file;
-    const clip = await core.finishClip(file, { title: c.title, login: c.login, channel: c.name, stream_key: `kick-${c.name}-${day(at)}`, stream_title: 'Kick clips', stream_at: at, game: c.game, source: 'kick', source_ref: job.url });
+    const clip = await core.finishClip(file, { title: c.title, login: c.login, channel: c.name, stream_key: `kick-${c.name}-${day(at)}`, stream_title: 'Kick clips', stream_at: at, game: c.game, source: 'kick', source_ref: job.url, clipped_by: c.by || '' });
+    job.clipId = clip.id;
+  }
+
+  // A whole YouTube video or a part of it. Either way it goes into the library, under the channel's name.
+  async function saveYoutube(job, signal, progress) {
+    const { id } = parseYoutubeLink(job.url), v = await core.youtube.video(id, { signal }), part = job.start != null, end = part ? Math.min(job.end, v.duration || job.end) : null;
+    signal.throwIfAborted();
+    Object.assign(job, { title: v.title, name: v.name });
+    push(job);
+    if (part && end - job.start < 0.5) throw new Error('That range is outside the video.');
+    // Twice over: the picture and sound come in first and are then joined.
+    const size = (chosen(v.qualities, quality(job))?.size || 0) * (part && v.duration ? (end - job.start) / v.duration : 1), root = core.settings.clipsDir;
+    const disk = await fs.promises.mkdir(root, { recursive: true }).then(() => fs.promises.statfs(root)).catch(() => null);
+    if (disk && size * 2.1 > disk.bavail * disk.bsize) throw new Error(`This needs about ${(size * 2.1 / 1e9).toFixed(1)} GB of free space and your drive has ${(disk.bavail * disk.bsize / 1e9).toFixed(1)} GB. Make some room, or download a part of it.`);
+    const { downloadPieces: pieces, downloadLimit: limit } = core.settings;
+    const planned = await fileFor(core, 'youtube', { channel: v.name, title: v.title, at: v.at, stream: v.title, ...(part && { suffix: `${stamp(job.start)} to ${stamp(end)}` }) });
+    try {
+      job.file = await core.withTmp((tmp) => core.youtube.download({ id, out: planned, tmp, quality: quality(job), start: job.start, end, pieces, limit, signal, onProgress: progress }));
+    } finally { release(planned); }
+    const clip = await core.finishClip(job.file, { title: part ? `${v.title.slice(0, 80)} (${clock(job.start)} to ${clock(end)})` : v.title, login: v.login, channel: v.name, stream_key: `${v.login}-${day(v.at)}`, stream_title: 'YouTube videos', stream_at: v.at, game: '', source: 'youtube', source_ref: job.url });
     job.clipId = clip.id;
   }
 
@@ -143,12 +169,12 @@ const downloadsApi = (core) => {
   return {
     // start and end are seconds into a past stream. Leave them out for the whole thing. quality is a format id from linkInfo.
     download: ({ url, title, name, quality, start, end }) => {
-      const link = parseKickLink(url || '') || parseLink(url || '');
-      if (!link || link.kind === 'channel') throw new Error('Paste a Twitch or Kick video or clip link.');
-      const part = link.kind === 'vod' && start != null && end != null;
+      const link = parseYoutubeLink(url) || parseKickLink(url || '') || parseLink(url || '');
+      if (!link || link.kind === 'channel') throw new Error('Paste a Twitch or Kick video or clip link, or a YouTube video.');
+      const part = link.kind !== 'clip' && start != null && end != null;
       if (part && !(start >= 0 && end - start >= 0.5)) throw new Error('The start has to come before the end.');
       if (quality != null && !/^[\w.+-]+$/.test(quality)) throw new Error('That quality is not available.');
-      const job = { id: crypto.randomUUID(), url: link.kind === 'clip' ? link.url : kickVod.isKickVod(link.id) ? `https://kick.com/${link.id.split('~')[1]}/videos/${link.id.split('~')[2]}` : `https://www.twitch.tv/videos/${link.id}`, kind: link.kind, title: title || url, name: name || '',
+      const job = { id: crypto.randomUUID(), url: link.kind !== 'vod' ? link.url : kickVod.isKickVod(link.id) ? `https://kick.com/${link.id.split('~')[1]}/videos/${link.id.split('~')[2]}` : `https://www.twitch.tv/videos/${link.id}`, kind: link.kind, title: title || url, name: name || '',
         quality: quality || null, start: part ? start : null, end: part ? end : null, percent: 0, state: 'queued', at: Date.now() };
       const same = [...core.downloads.values()].find((d) => ACTIVE.includes(d.job.state) && ['url', 'start', 'end', 'quality'].every((k) => d.job[k] === job[k]));
       if (same) return same.job.id;
@@ -181,6 +207,8 @@ const downloadsApi = (core) => {
     },
     // What a video or clip link points at, with the qualities it comes in. src plays a clip directly.
     linkInfo: async (url) => {
+      const yt = parseYoutubeLink(url);
+      if (yt) { const { title, name, duration, chapters, qualities } = await core.youtube.video(yt.id); return { kind: 'video', site: 'youtube', id: yt.id, at: yt.at, url: yt.url, title, name, duration, chapters, qualities, src: null }; }
       const kick = parseKickLink(url || '');
       if (kick?.kind === 'clip') {
         const c = await core.kick.clip(kick.id);
@@ -192,9 +220,9 @@ const downloadsApi = (core) => {
         return { kind: 'vod', id: kick.id, at: kick.at, url, title: v.title, name: v.name, duration: v.duration, chapters: [], qualities: formats.map(({ id, height, fps, codec }) => ({ id, height, fps, codec })), src: null };
       }
       const link = parseLink(url || '');
-      if (!link || link.kind === 'channel') throw new Error('Paste a Twitch or Kick video or clip link.');
+      if (!link || link.kind === 'channel') throw new Error('Paste a Twitch or Kick video or clip link, or a YouTube video.');
       const { info, formats } = await core.ytdlp.resolve(link.kind === 'clip' ? link.url : `https://www.twitch.tv/videos/${link.id}`);
-      return { kind: link.kind, id: link.id || null, at: link.at || 0, url: link.url || `https://www.twitch.tv/videos/${link.id}`, title: info.title || '', name: info.uploader || info.channel || '',
+      return { kind: link.kind, id: link.id || null, at: link.at || 0, url: link.url || `https://www.twitch.tv/videos/${link.id}`, title: info.title || '', name: streamerOf(info, link.kind === 'clip'),
         duration: info.duration || 0, chapters: (info.chapters || []).filter((c) => c.end_time > c.start_time).map((c) => ({ start: c.start_time, end: c.end_time, title: c.title })),
         qualities: formats.map(({ id, height, fps, codec }) => ({ id, height, fps, codec })), src: link.kind === 'clip' ? (formats.find((f) => f.codec === 'h264') || formats[0]).url : null };
     },

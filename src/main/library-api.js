@@ -60,8 +60,8 @@ const libraryApi = (core) => ({
       await cutter.trim(c.file, start, end, file);
       const chat = c.chat.map((m) => ({ ...m, t: m.t - start })).filter((m) => m.t >= 0 && m.t <= end - start + 8);
       const source = isOwn(c) ? 'edit' : c.source; // the trimmed copy is the app's file, not theirs
-      const { login, channel, stream_key, stream_title, stream_at, game, source_ref, heat, rating, status, tags, hook, clipper } = c;
-      return core.finishClip(file, { title, login, channel, stream_key, stream_title, stream_at, game, source, source_ref, heat, rating, status: status === 'posted' ? 'ready' : status, tags, hook, clipper,
+      const { login, channel, stream_key, stream_title, stream_at, game, source_ref, heat, rating, status, tags, hook, clipper, clipped_by } = c;
+      return core.finishClip(file, { title, login, channel, stream_key, stream_title, stream_at, game, source, source_ref, heat, rating, status: status === 'posted' ? 'ready' : status, tags, hook, clipper, clipped_by,
         start_ms: Math.round((c.start_ms || 0) + start * 1000), chat: JSON.stringify(chat), chat_text: chat.map((m) => m.text).join(' ') });
     },
 });

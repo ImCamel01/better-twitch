@@ -8,5 +8,5 @@ module.exports = [
   { id: 'aiChat', section, name: 'Use for Editor chat', type: 'choice', default: 'claude', options: AIS, words: `${words} assistant` },
   { id: 'editorChatModel', section, name: 'Claude model for Editor chat', type: 'choice', default: 'sonnet', options: [['haiku', 'Haiku (lightest)'], ['sonnet', 'Sonnet'], ['opus', 'Opus (uses the most)']], when: claude('aiChat'), words: `${words} assistant` },
   { id: 'gptChatModel', section, name: 'GPT model for Editor chat', type: 'text', default: '', max: 100, models: true, when: gpt('aiChat'), words: `${words} assistant` },
-  { id: 'autoClaudePath', section, name: 'Where Claude Code is', type: 'text', default: '', max: 1000, help: 'Leave empty. Only needed if the app says it cannot find Claude Code.', advanced: true, words: 'ai path install' },
+  { id: 'autoClaudePath', section, name: 'Where Claude Code is', type: 'text', default: '', max: 1000, help: 'Leave empty. The app finds Claude Code by itself.', advanced: true, words: 'ai path install' },
 ];

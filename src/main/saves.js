@@ -74,4 +74,4 @@ function openable(core, { channel, kind } = {}) {
   return dir;
 }
 
-module.exports = { fileFor, folderFor, freeIn, projectsIn, factsOf, renamed, release, rootIn, openable };
+module.exports = { fileFor, folderFor, inside, freeIn, projectsIn, factsOf, renamed, release, rootIn, openable };

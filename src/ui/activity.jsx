@@ -11,7 +11,8 @@ const colorOf = (r, i) => COLORS[r.id] || (r.draw === 'spans' ? '#8596a2' : SPAR
 const TALL = { spikes: 62, area: 28, bars: 28, dots: 22, spans: 22, cuts: 22 };
 const RULER = 24;
 
-export function useActivity(target, on) {
+// again: asks anew when this changes, for a past stream that was already read to the end.
+export function useActivity(target, on, again) {
   const [data, setData] = useState(null), key = JSON.stringify(target);
   useEffect(() => {
     setData(null);
@@ -25,7 +26,7 @@ export function useActivity(target, on) {
     };
     load();
     return () => { live = false; clearTimeout(t); };
-  }, [key, on]);
+  }, [key, on, again]);
   return data;
 }
 
@@ -216,7 +217,7 @@ export function Activity({ rows: given, from, to, now, zero, range, label, frame
           {hover && <div className="tip" style={tipAt()}><canvas ref={still} width="192" height="108" hidden={!seen} /><b className="num">{label(hover.v)}</b>{on && <span>{on}</span>}</div>}
         </div>
       </div>
-      {!mini && settings.showHints && <p className="hint"><b>Click</b> anywhere to jump there. <b>Drag</b> across the rows to cut that part. The <span className="num1">numbers</span> are the biggest spikes in chat, 1 is the biggest. Double-click one to clip it.</p>}
+      {!mini && settings.showHints && <p className="hint"><b>Click</b> anywhere to jump there. <b>Drag</b> across the rows to cut that part.{badges.length > 0 && <> The <span className="num1">numbers</span> are the biggest spikes in chat, 1 is the biggest. Double-click one to clip it.</>}</p>}
     </section>
   );
 }

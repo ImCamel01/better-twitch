@@ -9,7 +9,7 @@ const statusId = (s) => OLD_STATUS[s] || s;
 const OWN = 'file';
 const isOwn = (c) => c?.source === OWN;
 const goneText = (c) => `"${String(c.file).split(/[\\/]/).pop()}" is not where it was. It was moved, renamed or deleted, or its drive is not plugged in.${isOwn(c) ? ' Plug the drive back in, or drop the file into the Auto Clipper again from its new place.' : ''}`;
-const siteOf = (c) => (isOwn(c) ? 'own' : c.source === 'kick' || c.login?.startsWith('kick~') ? 'kick' : 'twitch');
+const siteOf = (c) => (isOwn(c) ? 'own' : c.source === 'youtube' || c.login?.startsWith('youtube~') ? 'youtube' : c.source === 'kick' || c.login?.startsWith('kick~') ? 'kick' : 'twitch');
 
 const lower = (v) => String(v ?? '').toLowerCase();
 const FIELDS = { from: 'streamer', streamer: 'streamer', game: 'game', tag: 'tag', is: 'status', status: 'status', chat: 'chat', clipper: 'clipper',
@@ -32,7 +32,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const dayKey = (ms) => { if (!ms) return ''; const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const named = (v) => STATUSES.find((s) => s === v || lower(STATUS[s]).replace(/ /g, '') === v.replace(/ /g, '')) || statusId(v);
 
-const metaHas = (c, v) => [c.title, c.hook, c.notes, c.channel, c.login, c.stream_title, c.game, c.clipper].some((f) => lower(f).includes(v)) || c.tags.some((t) => lower(t).includes(v));
+const metaHas = (c, v) => [c.title, c.hook, c.notes, c.channel, c.login, c.stream_title, c.game, c.clipper, c.clipped_by].some((f) => lower(f).includes(v)) || c.tags.some((t) => lower(t).includes(v));
 
 // chatHas(clip, value) says whether chat contained the text.
 function termMatches(c, { field, value }, chatHas) {

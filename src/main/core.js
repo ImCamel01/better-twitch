@@ -11,6 +11,7 @@ const { Vod } = require('./vod');
 const { VodChat } = require('./vod-chat');
 const { pastAccess } = require('./past-access');
 const { YtDlp } = require('./ytdlp');
+const { YouTube, parseYoutubeLink } = require('./youtube');
 const { Twitch } = require('./gql');
 const { Library } = require('./library');
 const { loadEmotes } = require('./emotes');
@@ -19,13 +20,15 @@ const { tools } = require('./tools');
 const cutter = require('./cutter');
 const { libraryApi } = require('./library-api');
 const { downloadsApi } = require('./downloads-api');
+const { fixStreamers } = require('./clip-streamers');
 const { studioApi } = require('./studio');
 const prefs = require('./prefs');
 const { Tracker, momentsApi, LIGHT_WINDOW } = require('./tracker');
 const { fileFor, release } = require('./saves');
 const { shortsApi } = require('./shorts');
 const { autoApi } = require('./auto');
-const { agentFor, aiApi, gptFor } = require('./ai');
+const { stylesApi } = require('./style-study');
+const { agentFor, aiApi, gptFor, setupFor } = require('./ai');
 const { importsApi } = require('./imports');
 const { editorApi } = require('./editor');
 const { brandsApi } = require('./brands');
@@ -37,7 +40,7 @@ const kickVod = require('./kick-vod');
 const { Kick, KickChat, kickApi, parseKickLink, isKick, SLUG, slugOf, clipHost } = require('./kick');
 
 // What the app remembers by itself. Everything people choose on the Settings page is listed in prefs.js.
-const REMEMBERED = { keys: {}, globalClip: '', toured: [], follows: [], pinned: [], scouts: [], mode: null, cams: {}, autoPresets: [], brands: [], captionPresets: [], captionFavs: [], projectsDir: '', projectPlaces: [], projectFolders: [], projectIn: {}, tallDone: [], volume: 0.7, muted: false };
+const REMEMBERED = { keys: {}, globalClip: '', toured: [], follows: [], pinned: [], scouts: [], mode: null, cams: {}, autoPresets: [], styleMind: {}, brands: [], captionPresets: [], captionFavs: [], projectsDir: '', projectPlaces: [], projectFolders: [], projectIn: {}, tallDone: [], volume: 0.7, muted: false };
 const FROM_SCREENS = ['keys', 'toured', 'cams', 'volume', 'muted']; // the rest have their own calls
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -62,12 +65,14 @@ class Core extends EventEmitter {
     let saved = {};
     try { saved = JSON.parse(fs.readFileSync(this.settingsFile, 'utf8')); } catch {}
     if (saved.autoCaptionsOn === false) { saved.autoCaptionStyle ??= 'off'; delete saved.autoCaptionsOn; } // was a switch before 0.14
+    delete saved.momentWatched; // before 0.22 every stream that was opened had its moments saved, unasked. Now it is momentEveryone, off at first
     // Library, Editor and Auto Clipper were one part of the app before 0.18, with a setting for which came first.
     if (saved.openEditorOn) { if (saved.startApp === 'editor') saved.startApp = saved.openEditorOn; delete saved.openEditorOn; }
     this.settings = { ...REMEMBERED, clipsDir, ...saved, ...prefs.defaults(), ...prefs.valid(saved) };
     cutter.setQuality(this.settings.encodeQuality);
     this.library = new Library(path.join(dataDir, 'library.db'));
     this.ytdlp = new YtDlp(dataDir);
+    this.youtube = new YouTube(this);
     this.twitch = new Twitch();
     this.kick = new Kick(kickFetch);
     this.recorders = new Map(); this.chats = new Map(); this.vods = new Map();
@@ -78,13 +83,15 @@ class Core extends EventEmitter {
     this.projects = new Projects(this);
     this.gpt = keys ? gptFor(this, keys) : null; // needs Electron's safe storage
     this.gptAgent = this.gpt && agentFor(this);
-    Object.assign(this.api, libraryApi(this), importsApi(this), downloadsApi(this), shortsApi(this), aiApi(this), autoApi(this), brandsApi(this), captionsApi(this), editorApi(this), studioApi(this), momentsApi(this), accountApi(this), kickApi(this));
+    this.claudeSetup = keys ? setupFor(this, keys.openFile) : null;
+    Object.assign(this.api, libraryApi(this), importsApi(this), downloadsApi(this), shortsApi(this), aiApi(this), autoApi(this), stylesApi(this), brandsApi(this), captionsApi(this), editorApi(this), studioApi(this), momentsApi(this), accountApi(this), kickApi(this));
   }
 
   async start() {
     const { server, base } = await startServer(this);
     this.server = server; this.base = base;
     this.poll();
+    fixStreamers(this).catch((e) => console.error('streamers', e.message));
     this.timer = setInterval(() => this.poll(), 60000);
     return this;
   }
@@ -209,14 +216,15 @@ class Core extends EventEmitter {
 
     // site: which half of the app is asking, so a bare name is searched there.
     open: async (text, site) => {
-      const link = parseKickLink(text) || parseLink(text);
+      const link = parseYoutubeLink(text) || parseKickLink(text) || parseLink(text);
       if (link) return link;
       const q = text.trim();
-      if (/^https?:/.test(q)) throw new Error(site === 'kick' ? 'Paste a Kick channel or clip link.' : 'Paste a Twitch channel, video or clip link.');
+      if (/^https?:/.test(q)) throw new Error(site === 'kick' ? 'Paste a Kick channel or clip link, or a YouTube video.' : 'Paste a Twitch channel, video or clip link, or a YouTube video.');
       return { kind: 'search', q };
     },
     search: (q) => this.twitch.search(q),
     top: (game) => this.twitch.top(game),
+    topPage: (game, after) => this.twitch.topPage(game, after),
     games: () => this.twitch.games(),
     refresh: () => this.poll(),
 
@@ -237,7 +245,9 @@ class Core extends EventEmitter {
       this.past.set(key, now);
       return now;
     },
-    clips: (name, period) => (isKick(name) ? this.kick.clips(login(name), period) : this.twitch.clips(login(name), period)),
+    // A page at a time: { list, next }. `next` goes back in as `after`, and is null once there is no more.
+    videoPage: async (name, after) => (isKick(name) ? { list: await kickVod.videos(this.kick, login(name)), next: null } : this.twitch.videoPage(login(name), after)),
+    clipPage: (name, period, after) => (isKick(name) ? this.kick : this.twitch).clipPage(login(name), period, after),
 
     follow: (name, on) => {
       name = login(name);
@@ -263,7 +273,7 @@ class Core extends EventEmitter {
       const rec = this.record(name);
       const chat = this.chats.get(name);
       return { url: `${this.base}/live/${name}/index.m3u8`, status: rec.summary(), messages: chat.messages.slice(-300), emotes: chat.emotes || {},
-        moments: [...this.tracker.list(name)].sort((a, b) => a.at - b.at) };
+        moments: this.tracker.list(name) };
     },
     unwatch: () => { this.leave(this.watching); this.watching = null; },
     stopRecording: (name) => { if (this.watching !== name) this.drop(name); },
@@ -356,7 +366,7 @@ class Core extends EventEmitter {
     this.lingers.forEach(clearTimeout);
     for (const n of this.recorders.keys()) this.saveStream(n);
     for (const d of this.downloads.values()) d.abort.abort();
-    this.speech.stop();
+    this.speech.stop(); this.sounds.stop();
     for (const c of this.chats.values()) c.close();
     await Promise.all([...this.recorders.values()].map((r) => r.stop()));
     this.server?.closeAllConnections(); this.server?.close();

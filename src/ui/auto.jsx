@@ -13,8 +13,9 @@ import { useTint } from './ambient.jsx';
 import { Connect, ManageUsage, Welcome, useAi } from './ai.jsx';
 import '@fontsource-variable/montserrat/wght.css';
 import './auto.css';
+import './auto-styles.css';
 
-export { PresetList } from './auto-options.jsx';
+export { StyleList } from './auto-styles.jsx';
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const fail = (toast) => (e) => toast({ text: e.message, bad: true });
@@ -86,7 +87,7 @@ function Preview({ short, isNew }) {
 
 // ---------- the page ----------
 
-const WORKING = ['waiting', 'listening', 'looking', 'thinking', 'cutting', 'following'];
+const WORKING = ['waiting', 'listening', 'looking', 'thinking', 'cutting', 'following', 'checking'];
 const working = (j) => WORKING.includes(j.state);
 const day = (ms) => new Date(ms).toDateString();
 const when = (ms) => `${day(ms) === day(Date.now()) ? 'today' : day(ms) === day(Date.now() - 864e5) ? 'yesterday' : date(ms)} at ${clockTime(ms)}`;
@@ -111,7 +112,7 @@ function Card({ short, job, reload, isNew }) {
     <Preview short={short} isNew={isNew && short.state === 'review'} />
     <div className="auto-info">
     <div className="auto-head"><input className="auto-name" key={short.title} defaultValue={short.title} title={short.title} aria-label="Name of this clip" maxLength={100} onBlur={(e) => rename(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }} /><span className="num auto-score" title="The AI's guess at how well it holds viewers, out of 100"><b>{short.score}</b> / 100</span></div>
-    <p className="auto-why dim" title={short.why}>{short.why}</p>
+    {short.dropped ? <p className="auto-why auto-dropped" title={short.dropped}><b>Left out</b> {short.dropped}</p> : <p className="auto-why dim" title={short.fixed ? `${short.why}\n\nFixed after watching it back: ${short.fixed}` : short.why}>{short.fixed && <b>Fixed </b>}{short.why}</p>}
     <Where short={short} />
     <div className="auto-do">      {short.state === 'approved' && short.vertical ? <button onClick={() => go({ view: 'verticals', id: short.vertical })}><Play size={15} />Watch in Library</button>
         : <button className="primary" disabled={saving} title="Makes the finished video and keeps it in your Library" onClick={save}><Save size={15} />{saving ? `Saving${job.state === 'rendering' ? ` ${Math.round(job.percent)}%` : ''}` : 'Save'}</button>}
@@ -129,18 +130,24 @@ function says(j) {
   if (j.state === 'failed') return `That did not work. ${j.error}`;
   if (j.state === 'stopped') return j.made ? `Stopped. The ${plural(j.made, 'clip')} made before that ${j.made === 1 ? 'is' : 'are'} below.` : 'Stopped. Nothing new was made.';
   const left = j.short ? ` ${plural(j.short, 'more')} did not fit the length you picked.` : '';
-  if (!j.made) return `${j.ai} found ${j.had?.length ? 'no more good moments' : 'nothing worth posting'} this time.${left} ${j.note || ''}`;
-  return `${j.wanted > j.made ? `You asked for up to ${j.wanted}. ` : ''}${j.ai} found ${plural(j.made, 'good moment')}.${left}`;
+  const one = (n, a, b) => (n ? ` ${n === 1 ? a : b.replace('#', n)}` : ''), gone = j.dropped || [];
+  // What watching them back changed.
+  const after = `${one(j.fixed, 'One was fixed after watching it back.', '# were fixed after watching them back.')}${one(gone.length, 'One was left out, and Skipped says why.', '# were left out, and Skipped says why.')}${one(j.same, 'One more was the same moment again.', '# more were the same moments again.')}${j.unwatched ? ' They could not be watched back this time, so look at them yourself.' : ''}`;
+  if (!j.made && gone.length) return `None of the clips held up when watched back.${after}`;
+  if (!j.made) return `Harvest found ${j.had?.length ? 'no more good moments' : 'nothing worth posting'} this time.${left} ${j.note || ''}`;
+  return `${j.wanted > j.made ? `You asked for up to ${j.wanted}. ` : ''}Harvest found ${plural(j.made + gone.length, 'good moment')}.${left}${after}`;
 }
 
-const STEPS = [['listening', 'Listening to everything said', 'Listened to everything said'], ['looking', 'Looking at the picture', 'Looked at the picture'], ['thinking', 'Finding the best moments', 'Found the best moments'], ['cutting', 'Cutting and adding captions', 'Cut the clips']];
+const STEPS = [['listening', 'Listening to everything said', 'Listened to everything said'], ['looking', 'Looking at the picture', 'Looked at the picture'], ['thinking', 'Finding the best moments', 'Found the best moments'], ['cutting', 'Cutting and adding captions', 'Cut the clips'], ['checking', 'Watching them back', 'Watched them back']];
 function Making({ job: j, name }) {
-  const { base } = useApp(), at = STEPS.findIndex(([k]) => k === (j.state === 'following' ? 'cutting' : j.state)), pct = j.percent ? `${Math.round(j.percent)}%` : '';
-  const about = { listening: [j.model ? 'getting the caption model, one time only' : '', pct], thinking: at > 2 ? [plural(j.total, 'good one')] : [j.writing ? `${j.ai} is writing down its picks` : `${j.ai} is picking, this can take a minute or two`], cutting: [`clip ${Math.min((j.made || 0) + 1, j.total)} of ${j.total}`, j.state === 'following' && 'following the person', j.state === 'following' && pct] };
+  // A fix while it watches back cuts and follows again; that is still the same step.
+  const { base, settings } = useApp(), steps = (j.watch ?? settings.autoWatch !== false) ? STEPS : STEPS.slice(0, 4), again = j.watched !== undefined, at = again ? 4 : STEPS.findIndex(([k]) => k === (j.state === 'following' ? 'cutting' : j.state)), pct = j.percent ? `${Math.round(j.percent)}%` : '';
+  const about = { listening: [j.model ? 'getting the caption model, one time only' : '', pct], looking: j.model ? ['getting the sound model, one time only', pct] : [], thinking: at > 2 ? [plural(j.total, 'good one')] : [j.writing ? 'Writing down its picks' : 'Picking, this can take a minute or two'], checking: [j.state === 'checking' ? `${j.watched || 0} of ${j.total} checked, like somebody who never saw the stream` : 'fixing one of them'],
+    cutting: [`clip ${Math.min((j.cut || j.made || 0) + 1, j.total)} of ${j.total}`, j.state === 'following' && 'framing it on whoever talks', j.state === 'following' && pct] };
   return <section className="auto-making" role="status" data-state={j.state}>
     <span className="shot" style={{ backgroundImage: `url(${base}/thumb/${j.clip})` }}>{j.duration > 0 && <span className="num dur">{time(j.duration)}</span>}</span>
-    <div className="grow"><h2>{name ? j.title : 'Making your clips'}</h2><p className="dim">{j.state === 'waiting' ? 'Waiting for the one before it.' : name ? 'Working on this one now.' : `From ${j.title}. You can leave this page, it keeps going.`}</p>
-      {j.state !== 'waiting' && <ol>{STEPS.map(([k, doing, done], i) => <li key={k} data-is={i < at ? 'done' : i === at ? 'now' : 'next'}>{i < at ? <Check size={18} /> : <i className={i === at ? 'auto-spin' : ''} />}<strong>{i < at ? done : doing}</strong><span className="dim num">{i === at || (i < at && k === 'thinking') ? (about[k] || []).filter(Boolean).join(', ') : ''}</span></li>)}</ol>}</div>
+    <div className="grow"><h2>{name ? j.title : 'Making your clips'}</h2><p className="dim">{j.state === 'waiting' ? 'Waiting for the one before it.' : name ? 'Working on this one now.' : `From ${j.title}${j.styled ? `, in your style ${j.styled}` : ''}. You can leave this page, it keeps going.`}</p>
+      {j.state !== 'waiting' && <ol>{steps.map(([k, doing, done], i) => <li key={k} data-is={i < at ? 'done' : i === at ? 'now' : 'next'}>{i < at ? <Check size={18} /> : <i className={i === at ? 'auto-spin' : ''} />}<strong>{i < at ? done : doing}</strong><span className="dim num">{i === at || (i < at && k === 'thinking') ? (about[k] || []).filter(Boolean).join(', ') : ''}</span></li>)}</ol>}</div>
     <button className="danger" onClick={() => call('autoStop', j.id)}><Square size={15} />Stop</button>
   </section>;
 }
@@ -224,8 +231,8 @@ export function AutoClipper({ clips }) {
     {status && !ready && !all && step < 3 && <div className="auto-link"><Connect id={ai.id} status={status} check={check} checking={checking} /><button className="ghost" onClick={() => go({ view: 'settings', section: 'AI' })}>Use another AI</button></div>}
     {ai.id === 'gpt' && <Welcome />}
     {all ? <Everything {...{ jobs, shorts, renders, reload, tab, setTab }} onBack={() => setAll(false)} onJobs={() => { setAll(false); setAt(3); }} />
-      : step === 1 ? <Pick {...{ picked, setPicked, runs, blocked, ai: ai.name }} onNext={() => setAt(2)} onSkip={() => start('')} />
-        : step === 2 ? <Options {...{ picked, find, setFind, blocked, ai: ai.name }} onBack={() => setAt(1)} onMake={() => start(find)} />
+      : step === 1 ? <Pick {...{ picked, setPicked, runs, blocked }} onNext={() => setAt(2)} onSkip={() => start('')} />
+        : step === 2 ? <Options {...{ picked, find, setFind, blocked }} onBack={() => setAt(1)} onMake={() => start(find)} />
           : list && <Results {...{ jobs, shorts, renders, reload }} onOther={() => { setPicked([]); setAt(1); }} onChange={(j) => get([j.clip]).then((l) => { if (!l.length) return toast({ text: 'That clip is no longer in the Library.', bad: true }); setPicked(l); setFind(j.extra || ''); setAt(2); }, fail(toast))} onOlder={(s) => { setTab(s.state); setAll(true); }} />}
   </div>;
 }

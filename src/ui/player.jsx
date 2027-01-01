@@ -8,7 +8,7 @@ import { useFollows } from './account.jsx';
 import { Trimmer, ago } from './timeline.jsx';
 import { Activity, useActivity } from './activity.jsx';
 import { ClipPanel, secs, spanOf, useCuts } from './clip-panel.jsx';
-import { MomentStrip } from './moment-strip.jsx';
+import { ClipStrip, FinderStrip } from './moment-strip.jsx';
 import { InstantReplay } from './replay.jsx';
 import { Chat, Replay } from './chat.jsx';
 import { Frames, placeOf, posOf } from './frames.js';
@@ -35,7 +35,7 @@ function Splitter({ dir, size, sign, min, max, onSize, label }) {
 
 // The clipping workspace, for both live channels and past streams.
 // Positions are ms: wall-clock time when live, time into the video otherwise.
-export function Player({ live, src, bounds, heat, ads, moments = [], activity, startAt, qualities, quality, onQuality, onClip, onMark, onDismiss, onPosition, streamStart, header, notice, overlay, theater, onTheater, jump, inAd, over, ctl, board, streamKey, channel, vod, pending, clips, clipsError, onClipsRetry, info = {} }) {
+export function Player({ live, src, bounds, heat, ads, moments = [], activity, startAt, qualities, quality, onQuality, onClip, onMark, onDismiss, onPosition, streamStart, header, notice, overlay, theater, onTheater, jump, inAd, over, ctl, board, streamKey, channel, vod, pending, clips, clipsError, clipsNote, onClipsRetry, pastId, finder, info = {} }) {
   const { settings, setSettings, toast, go } = useApp();
   const video = useRef(), hls = useRef(), stage = useRef(), started = useRef(false);
   const [pos, setPos] = useState(null), [playing, setPlaying] = useState(false), [waiting, setWaiting] = useState(true);
@@ -118,6 +118,7 @@ export function Player({ live, src, bounds, heat, ads, moments = [], activity, s
     return () => cancelAnimationFrame(id);
   }, [read, seek, loop, range, onPosition, jump, bounds, live, speed]);
 
+  const site = String(vod || channel).startsWith('kick~') ? 'Kick' : 'Twitch';
   const [from, to] = bounds || [0, 1], ready = pos != null && !!bounds;
   const atEdge = live && !over && lag < LIVE, gone = live && pos != null && bounds && pos < from - 1000;
   const frame = 1000 / (qualities?.find((q) => q.id === quality)?.fps || 30);
@@ -142,6 +143,10 @@ export function Player({ live, src, bounds, heat, ads, moments = [], activity, s
   const spanFor = (m) => (m.start != null && m.end > m.start ? [m.start, m.end] : [m.at - (settings.quickSeconds - 8) * 1000, m.at + 8000]).map((v) => clamp(v, from, to));
   const trimMoment = (m) => { const [a, b] = spanFor(m); setPicked(m.id); if (openRange(a, b, { title: m.kind === 'mark' || m.kind === 'clip' ? m.title || '' : '' })) seek(a); };
   const watchMoment = (m) => { setPicked(m.id); if (range) close(true); seek(clamp(spanFor(m)[0], from, to)); play(); };
+  // A clip from before this recording opens in the past stream, or on the site when there is none. Saving takes the clip as it is.
+  const here = (c) => !live || (c.at != null && !!bounds && c.start >= from - 500 && c.end <= to + 500);
+  const watchClip = (c) => (here(c) ? watchMoment(c) : pastId && c.offset != null ? go({ view: 'vod', id: pastId, at: c.offset }) : call('openExternal', c.url).catch((e) => tell({ text: e.message, bad: true })));
+  const saveClip = (c) => (here(c) ? store(spanFor(c), { ...BLANK, title: c.title }) : call('download', { url: c.url, title: c.title }).then(() => tell({ text: 'Saving to your Library', go: { view: 'downloads' } }), (e) => tell({ text: e.message, bad: true })));
   const close = (stay, saved) => {
     setRange(null); setView(null); setLoop(false); setCutAll(BLANK);
     // Trimming moves the video around, so go back to where you were watching.
@@ -231,7 +236,7 @@ export function Player({ live, src, bounds, heat, ads, moments = [], activity, s
       tell({ text: 'Saved the picture', file });
     } catch (e) { tell({ text: `Couldn't save the frame. ${e.message}`, bad: true }); }
   };
-  const mark = () => { if (!pos) return; onMark(pos); tell({ text: 'Marked. Find it under "Moments to clip".' }); };
+  const mark = () => { if (!pos) return; onMark(pos); tell({ text: 'Marked. Find it under "Moment finder clips".' }); };
   const quiet = useRef();
   const wake = () => { setIdle(false); clearTimeout(quiet.current); quiet.current = setTimeout(() => setIdle(true), 2500); };
   useEffect(() => () => clearTimeout(quiet.current), []);
@@ -275,7 +280,7 @@ export function Player({ live, src, bounds, heat, ads, moments = [], activity, s
   const ranks = useMemo(() => new Map((activity?.rows.find((r) => r.draw === 'spikes')?.items || []).map((m) => [m.id, m.rank])), [activity]);
   const doing = range || (marking != null && ready ? [marking, Math.max(pos, marking)] : null) || again;
 
-  const lanes = <Activity rows={rows} from={from} to={to} now={pos ?? to} zero={live ? streamStart ?? from : 0} range={doing} label={label} frames={frames} live={live} mini={big} picked={picked} pending={pending}
+  const lanes = <Activity rows={rows} from={from} to={to} now={pos ?? to} zero={live ? streamStart ?? from : 0} range={doing} label={label} frames={frames} live={live} mini={big} picked={picked} pending={finder?.on === false ? 'Turn on Moment finder under "Moment finder clips" to have the biggest moments numbered here.' : pending}
     onSeek={(v) => { seek(v); }} onSelect={(r) => { if (openRange(...r)) seek(r[0]); }} onPick={watchMoment} onClip={trimMoment} />;
   const trimmer = range && view && <section className="trim" data-tour="trim">
     <header><h3>Trim your clip</h3><button className={loop ? 'on' : ''} onClick={playRange}><Repeat size={15} />{loop ? 'Stop preview' : 'Play the cut'}<Key id="preview" /></button><button onClick={widen}><ZoomOut size={15} />Show more around it</button>{settings.showHints && <span className="hint">Drag the gold ends, or press <Key id="in" /> and <Key id="out" /> while it plays.</span>}</header>
@@ -313,8 +318,8 @@ export function Player({ live, src, bounds, heat, ads, moments = [], activity, s
             : null}
           <span className="clock num">{pos != null && label(pos)}{!live && ` / ${time(to / 1000)}`}</span>
           <span className="grow" />
-          <button className="ghost" onClick={() => pos && spike(-1)} disabled={!moments.length} title="Go to the moment before this"><ChevronsLeft size={17} /><span>Moment</span></button>
-          <button className="ghost" onClick={() => pos && spike(1)} disabled={!moments.length} title="Go to the next moment"><span>Moment</span><ChevronsRight size={17} /></button>
+          <button className="ghost" onClick={() => pos && spike(-1)} disabled={!moments.length} title={finder?.on === false ? 'Turn on Moment finder to jump between moments' : 'Go to the moment before this'}><ChevronsLeft size={17} /><span>Moment</span></button>
+          <button className="ghost" onClick={() => pos && spike(1)} disabled={!moments.length} title={finder?.on === false ? 'Turn on Moment finder to jump between moments' : 'Go to the next moment'}><span>Moment</span><ChevronsRight size={17} /></button>
           <span className="grow" />
           <button className="icon ghost" onClick={() => volume({ muted: !settings.muted })} aria-label={settings.muted ? 'Unmute' : 'Mute'} title={settings.muted ? 'Unmute' : 'Mute'}>{settings.muted ? <VolumeX size={17} /> : <Volume2 size={17} />}</button>
           <input className="vol" type="range" min="0" max="1" step="0.01" value={settings.muted ? 0 : settings.volume} aria-label="Volume" title="Volume" onChange={(e) => volume({ volume: Number(e.target.value), muted: false })} />
@@ -330,8 +335,9 @@ export function Player({ live, src, bounds, heat, ads, moments = [], activity, s
         <Splitter dir="row" size={bench} sign={-1} min={120} max={() => stage.current.clientHeight - 330} onSize={setBench} label="Drag to give the video or the activity more room" />
         <div className="bench">
           {trimmer || <>
-            <nav className="tabs"><button aria-pressed={tab === 'activity'} onClick={() => setTab('activity')} data-tour="activity">Activity timeline</button><button aria-pressed={tab === 'moments'} onClick={() => setTab('moments')} data-tour="moments">Moments to clip{(clips?.length || moments.length) > 0 && <b className="badge num">{clips?.length || moments.length}</b>}</button></nav>
-            {tab === 'activity' ? lanes : <MomentStrip site={String(vod).startsWith('kick~') ? 'Kick' : 'Twitch'} moments={moments} ranks={ranks} picked={picked} label={label} frames={frames} live={live} pending={pending} clips={clips} clipsError={clipsError} onClipsRetry={onClipsRetry} onWatch={watchMoment} onTrim={trimMoment} onSave={(m) => store(spanFor(m), m.kind === 'clip' ? { ...BLANK, title: m.title } : BLANK)} onDismiss={onDismiss} />}
+            <nav className="tabs"><button aria-pressed={tab === 'activity'} onClick={() => setTab('activity')} data-tour="activity">Activity timeline</button><button aria-pressed={tab === 'moments'} onClick={() => setTab('moments')} data-tour="moments">Moment finder clips{moments.length > 0 && <b className="badge num">{moments.length}</b>}</button><button aria-pressed={tab === 'clips'} onClick={() => setTab('clips')} data-tour="clips">{site} clips{clips?.length > 0 && <b className="badge num">{clips.length.toLocaleString()}</b>}</button></nav>
+            {tab === 'activity' ? lanes : tab === 'clips' ? <ClipStrip key={streamKey} site={site} clips={clips} error={clipsError} note={clipsNote} onRetry={onClipsRetry} picked={picked} label={label} frames={frames} live={live} here={here} past={!!pastId} onWatch={watchClip} onTrim={trimMoment} onSave={saveClip} />
+              : <FinderStrip finder={finder} moments={moments} ranks={ranks} picked={picked} label={label} frames={frames} live={live} pending={pending} onWatch={watchMoment} onTrim={trimMoment} onSave={(m) => store(spanFor(m))} onDismiss={onDismiss} />}
           </>}
         </div></>}
       {!big && <><Tour name="watch" ready={ready && !range} /><Tour name="trim" ready={!!range} /></>}
@@ -341,6 +347,13 @@ export function Player({ live, src, bounds, heat, ads, moments = [], activity, s
 }
 
 const Side = ({ size, onSize, left, children }) => <><Splitter dir="col" size={size} sign={left ? 1 : -1} min={240} max={() => 560} onSize={onSize} label="Drag to resize chat" />{children}</>;
+
+// Whether Moment finder works for this streamer, and the switch for it.
+function useFinder(login, name) {
+  const { settings, toast } = useApp(), all = settings.momentEveryone, on = !!login && (all || settings.scouts.includes(login));
+  return { on, all, name, gb: settings.momentGB, set: (x) => call('scout', login, x).catch((e) => toast({ text: e.message, bad: true })) };
+}
+const clipRow = (c, at) => ({ id: `clip-${c.url}`, url: c.url, kind: 'clip', at, start: at, end: at == null ? null : at + c.duration * 1000, offset: c.offset, made: c.createdAt ? Date.parse(c.createdAt) : null, strength: 0, title: c.title, views: c.views, by: c.by, duration: c.duration, preview: c.preview });
 
 export function Watch({ channel, at }) {
   const { settings, setSettings, go, channels, toast } = useApp();
@@ -379,13 +392,30 @@ export function Watch({ channel, at }) {
     : state === 'ended' && !has ? <div className="veil"><h3>{info?.name || channel} is offline</h3><p>{channel.startsWith('kick~') ? 'Their clips are still here.' : 'Past streams are still here to watch and clip.'}</p><button onClick={() => go({ view: 'channel', login: channel })}>{channel.startsWith('kick~') ? 'See their clips' : 'See past streams'}</button></div>
     : !has ? <div className="veil">{tl?.inAd ? <><h3>Ad break</h3><p>The stream starts when it ends.</p></> : `Tuning in to ${info?.name || channel}`}</div> : null;
   const activity = useActivity({ login: channel }, !!session && has);
+  const finder = useFinder(channel, info?.name || channel), kick = channel.startsWith('kick~');
+  useEffect(() => { if (session) call('moments', channel).then(setMoments).catch(() => {}); }, [finder.on, session, channel]);
+  // What viewers clipped so far, asked again every minute.
+  const [made, setMade] = useState({}), loadClips = useRef();
+  useEffect(() => {
+    setMade({});
+    if (!info?.live) return;
+    let on = true;
+    const load = loadClips.current = () => call('streamClips', channel).then((r) => on && setMade(r), (e) => on && setMade((m) => (m.list ? m : { error: e.message })));
+    load();
+    const t = setInterval(load, 60000);
+    return () => { on = false; clearInterval(t); };
+  }, [channel, info?.live?.id, has]);
+  const clips = useMemo(() => (made.list ? made.list.map((c) => clipRow(c, c.at)) : info && !info.live ? [] : null), [made, !info?.live]);
+  const who = info?.name || channel, few = kick ? `Kick has no clips of this stream to show yet. ${made.state === 'open' ? 'It often holds new clips back for up to two weeks.' : "It doesn't say where a clip belongs until the past stream is up."}` : `Nobody has clipped this stream on Twitch yet. New clips show up here within a minute or two.`;
+  const clipsNote = !clips?.length ? few : made.state === 'open' ? null : made.state === 'off' ? `${who} doesn't keep past streams, so these clips can be saved, but not opened at their spot in the stream.`
+    : `${made.state === 'subs' ? 'The past stream is for subscribers only' : "The past stream can't be opened right now"}, so clips from before your recording started can be saved, but not trimmed here.`;
   const kept = has ? moments.filter((m) => m.at >= tl.start) : moments;
 
   useTint(info?.live?.preview);
   return (
     <div className={`watch chat-${settings.chatSide} ${theater ? 'theater' : ''}`} style={{ '--chat': `${chatSize}px` }}>
       <div className="main">
-        <Player live src={session && has ? session.url : null} bounds={has ? [tl.start, tl.end] : null} heat={tl?.heat} ads={tl?.ads} moments={kept} activity={activity} channel={channel} streamKey={info?.live?.id} info={{ name: info?.name || channel, title: info?.live?.title || '' }}
+        <Player live src={session && has ? session.url : null} bounds={has ? [tl.start, tl.end] : null} heat={tl?.heat} ads={tl?.ads} moments={kept} activity={activity} finder={finder} clips={clips} clipsError={made.error} clipsNote={clipsNote} onClipsRetry={() => { setMade({}); loadClips.current?.(); }} pastId={made.state === 'open' ? made.id : null} channel={channel} streamKey={info?.live?.id} info={{ name: info?.name || channel, title: info?.live?.title || '' }}
           streamStart={info?.live ? Date.parse(info.live.startedAt) : null} qualities={status?.qualities} quality={status?.quality} onQuality={(q) => { call('liveQuality', channel, q); toast({ text: 'Switching quality. New video uses it in a few seconds.' }); }}
           onClip={(r) => call('clipLive', { channel, ...r })} onMark={(p) => call('mark', channel, p)} onDismiss={(m) => call('dismissMoment', channel, m.id)} onPosition={position} overlay={overlay} theater={theater} onTheater={() => setTheater((t) => !t)} jump={at} inAd={tl?.inAd} over={state === 'ended'} ctl={ctl}
           notice={<PastStream key={channel} channel={channel} live={!!info?.live && state !== 'ended'} start={tl?.start} from={info?.live ? Date.parse(info.live.startedAt) : null} pinned={pinned} />}
@@ -418,28 +448,29 @@ export function VodView({ id, at }) {
   const pos = useRef(at || 0), ctl = useRef(null);
   const [second, setSecond] = useState(Math.floor(at || 0)), [theater, setTheater] = useStored('chat.hidden', false), [chatSize, setChatSize] = useStored('size.chat', 312);
   const [found, setFound] = useState(null), [marks, setMarks] = useStored(`marks.${id}`, []);
-  const activity = useActivity({ vod: id }, !!v.data);
+  const always = useFinder(d?.login, d?.name), [once, setOnce] = useState(null), finder = { ...always, on: always.on || once === id, once: once === id && !always.on, look: () => call('findInVod', id).then(() => setOnce(id)) };
+  const activity = useActivity({ vod: id }, !!v.data, finder.on);
   // Moments fill in as more of the chat replay is read.
   useEffect(() => {
     setFound(null);
     if (!v.data) return;
     let on = true, t;
-    const load = () => call('vodMoments', id).then((r) => { if (!on || !r) return; setFound(r); if (!r.done) t = setTimeout(load, 2500); }).catch(() => {});
+    const load = () => call('vodMoments', id).then((r) => { if (!on || !r) return; setFound(r); if (!r.done && !r.off) t = setTimeout(load, 2500); }).catch(() => {});
     load();
     return () => { on = false; clearTimeout(t); };
-  }, [id, !!v.data]);
+  }, [id, !!v.data, finder.on]);
   const moments = useMemo(() => [...(found?.moments || []), ...marks].sort((a, b) => a.at - b.at), [found, marks]);
   const heat = useMemo(() => activity?.rows.find((r) => r.id === 'messages') || null, [activity]);
   const pending = !d || (found && found.done) ? null : `Reading the whole stream's chat to find the spikes${found?.progress ? `, ${Math.round(found.progress * 100)}% done` : ''}.`;
   const [made, setMade] = useState({ id: null });
   const loadClips = () => { setMade({ id }); call('vodClips', id).then((list) => setMade({ id, list })).catch((e) => setMade({ id, error: e.message })); };
   useEffect(() => { if (v.data) loadClips(); }, [id, !!v.data]);
-  const clips = useMemo(() => (made.id === id && made.list ? made.list.map((c) => ({ id: `clip-${c.url}`, kind: 'clip', at: c.offset * 1000, start: c.offset * 1000, end: (c.offset + c.duration) * 1000, strength: 0, title: c.title, views: c.views, by: c.by, duration: c.duration, preview: c.preview })) : null), [made, id]);
+  const clips = useMemo(() => (made.id === id && made.list ? made.list.map((c) => clipRow(c, c.offset * 1000)) : null), [made, id]);
   const link = () => { const s = Math.floor(pos.current); call('copy', id.startsWith('kick~') ? `${vodUrl(id)}?t=${s}` : `${vodUrl(id)}?t=${Math.floor(s / 3600)}h${Math.floor(s / 60) % 60}m${s % 60}s`); toast({ text: `Copied a link that opens at ${time(s)}` }); };
   return (
     <div className={`watch chat-${settings.chatSide} ${theater ? 'theater' : ''}`} style={{ '--chat': `${chatSize}px` }}>
       <div className="main">
-        <Player src={d ? `${d.url}?n=${n}` : null} startAt={pos.current} bounds={d ? [0, d.duration * 1000] : null} heat={heat} moments={moments} activity={activity} pending={pending} clips={clips} clipsError={made.error} onClipsRetry={loadClips} board={d?.board} vod={id} streamKey={`v${id}`} info={{ name: d?.name, title: d?.title }} ctl={ctl} theater={theater} onTheater={() => setTheater((t) => !t)} qualities={d?.qualities} quality={d?.quality}
+        <Player src={d ? `${d.url}?n=${n}` : null} startAt={pos.current} bounds={d ? [0, d.duration * 1000] : null} heat={heat} moments={moments} activity={activity} pending={pending} finder={finder} clips={clips} clipsError={made.error} clipsNote={clips?.length ? null : id.startsWith('kick~') ? 'Kick has no clips of this stream to show. It often holds new clips back for up to two weeks.' : 'Nobody has clipped this stream on Twitch.'} onClipsRetry={loadClips} board={d?.board} vod={id} streamKey={`v${id}`} info={{ name: d?.name, title: d?.title }} ctl={ctl} theater={theater} onTheater={() => setTheater((t) => !t)} qualities={d?.qualities} quality={d?.quality}
           onPosition={(p) => { if (p > 500) pos.current = p / 1000; setSecond(Math.floor(p / 1000)); }}
           onQuality={async (x) => { try { setQ(await call('openVod', id, x)); setN((k) => k + 1); } catch (e) { toast({ text: e.message, bad: true }); } }}
           onMark={(p) => setMarks((l) => [...l, { id: crypto.randomUUID(), kind: 'mark', at: p, strength: 0, word: '' }])} onDismiss={(m) => (m.kind === 'mark' ? setMarks((l) => l.filter((x) => x.id !== m.id)) : setFound((f) => ({ ...f, moments: f.moments.filter((x) => x.id !== m.id) })))}

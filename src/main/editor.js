@@ -10,6 +10,7 @@ const { tools, run, graphFromFile } = require('./tools');
 const { fileFor, factsOf, release } = require('./saves');
 const { clean } = require('./names');
 const E = require('./editor-model');
+const { soft } = require('./shorts');
 const { left } = require('./projects-move');
 
 const f3 = (x) => Number(x).toFixed(3);
@@ -23,7 +24,7 @@ function graph(doc, tm, { clips, sound, width, height, text }) {
     const c = clips[p.clip], r = E.crop(p, c.width || width, c.height || height);
     out.push(`[${p.i}:v]setpts=(PTS-STARTPTS)/${p.speed},fps=${tm.fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${p.frames},setpts=PTS-STARTPTS${p.zoom > 1 ? `,crop=${r.w}:${r.h}:${r.x}:${r.y}` : ''},scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=bicubic,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v${p.i}]`);
     const speed = []; for (let s = p.speed; s !== 1;) { const x = Math.min(2, Math.max(0.5, s)); speed.push(`atempo=${x}`); s /= x; }
-    out.push(sound[p.i] ? `[${p.i}:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,volume=${p.volume}${speed.length ? `,${speed.join()}` : ''},apad,atrim=end=${f3(p.len)},asetpts=PTS-STARTPTS[a${p.i}]`
+    out.push(sound[p.i] ? `[${p.i}:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,volume=${p.volume}${speed.length ? `,${speed.join()}` : ''},apad,atrim=end=${f3(p.len)},asetpts=PTS-STARTPTS${soft(p)}[a${p.i}]`
       : `anullsrc=r=48000:cl=stereo,atrim=end=${f3(p.len)},asetpts=PTS-STARTPTS[a${p.i}]`);
   }
   out.push(`${tm.parts.map((p) => `[v${p.i}][a${p.i}]`).join('')}concat=n=${n}:v=1:a=1[base][snd]`);

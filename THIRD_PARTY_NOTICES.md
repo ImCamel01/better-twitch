@@ -42,6 +42,7 @@ The pictures, icons and marks inside the editor, and their owners and licenses, 
 - yt-dlp (https://github.com/yt-dlp/yt-dlp), The Unlicense
 - For the assistant, the app runs the Claude Code or Codex already on the computer. Neither is part of the app.
 - sherpa-onnx (https://github.com/k2-fsa/sherpa-onnx), Apache License 2.0
+- CED-tiny sound model by Heinrich Dinkel and others, Xiaomi (https://zenodo.org/records/8275347), CC BY 4.0, converted by sherpa-onnx. Not in the app: downloaded the first time it is used.
 - Playwright (c) Microsoft Corporation, Apache License 2.0
 - MediaPipe Tasks Vision 1.5.0 (c) The MediaPipe Authors (https://www.npmjs.com/package/@mediapipe/tasks-vision), Apache License 2.0. Its licence and notices are in the app beside it (dist/follow). It runs in a window without network access.
 

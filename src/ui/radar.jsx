@@ -4,7 +4,7 @@ import { useTint } from './ambient.jsx';
 import './radar.css';
 import { MomentSettings } from './moment-settings.jsx';
 import { TYPE } from './moment-types.js';
-import { Avatar, Empty, call, clamp, count, heatColor, size, time, useApp, useEvent, useKeys, useLoad } from './lib.jsx';
+import { Avatar, Empty, More, call, clamp, count, heatColor, size, time, useApp, useEvent, useKeys, usePages } from './lib.jsx';
 
 const since = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} hr ago` : `${Math.floor(m / 1440)} days ago`; };
 const into = (f) => (f.streamAt ? `${time((f.at - f.streamAt) / 1000)} into the stream` : '');
@@ -21,7 +21,7 @@ function Scout({ s, onOpen, onRemove }) {
   return (
     <article className={`scout ${s.live ? '' : 'off'}`}>
       <header><button className="plain open" onClick={onOpen} title={`Watch ${s.name}`}><Avatar c={s} s={28} /><span className="name"><strong>{s.name}</strong><span className="dim">{s.live ? `${count(s.live.viewers)} watching, ${s.live.game || 'live'}` : 'Offline'}</span></span></button>
-        {s.scouting && <button className="icon ghost" onClick={onRemove} aria-label={`Stop following ${s.name} in Moment finder`} title="Stop following"><X size={14} /></button>}</header>
+        {s.scouting && <button className="icon ghost" onClick={onRemove} aria-label={`Turn off Moment finder for ${s.name}`} title="Turn off for this streamer"><X size={14} /></button>}</header>
       {state ? <p className="dim state">{state}</p> : <>
         <Spark list={s.chat} />
         <footer><span className="dim" title="How strong the reaction is right this second. A moment is saved when it gets high enough.">Reaction now</span><span className="meter"><i style={{ width: `${s.score}%`, background: heatColor(s.score / 100) }} /></span><span className="num">{s.score}</span></footer></>}
@@ -77,7 +77,7 @@ const Row = ({ f, on, onClick }) => {
 
 function Steps() {
   return <ol className="steps">
-    <li><strong>Add streamers</strong><span>Type a channel name or press one that is live. It watches many at once and carries on when you leave this page.</span></li>
+    <li><strong>Add streamers</strong><span>Pick who you want it for. Nothing is watched or saved until you do. It can watch many at once and carries on when you leave this page.</span></li>
     <li><strong>Let it listen</strong><span>It watches chat and sound. When people laugh, freak out, spam an emote or ask for a clip, it saves a full-quality video of that part. A higher score means a stronger reaction.</span></li>
     <li><strong>Save or skip</strong><span>Watch each moment, drag the gold ends if you want a different cut, then press Save clip. It goes to your Library. Not good? Press Skip.</span></li>
   </ol>;
@@ -87,7 +87,7 @@ function Steps() {
 function KickPast({ channels }) {
   const { go, toast, base } = useApp(), [login, setLogin] = useState(''), [typed, setTyped] = useState(''), [period, setPeriod] = useState('LAST_WEEK'), [tab, setTab] = useState('streams');
   const who = login || channels[0] || '';
-  const list = useLoad(() => (who ? call(tab === 'streams' ? 'videos' : 'clips', who, period) : Promise.resolve([])), [who, tab, period]);
+  const list = usePages(who ? (after) => (tab === 'streams' ? call('videoPage', who, after) : call('clipPage', who, period, after)) : null, [who, tab, period]);
   const save = (x) => call('download', { url: x.url, title: x.title }).then(() => toast({ text: 'Saving to your Library', go: { view: 'downloads' } }), (e) => toast({ text: e.message, bad: true }));
   return (
     <section className="kickpast" aria-label="Past streams and top clips">
@@ -96,13 +96,13 @@ function KickPast({ channels }) {
         <form className="row" onSubmit={(e) => { e.preventDefault(); const s = typed.trim().replace(/^.*kick\.com\//, '').replace(/[/?].*$/, '').toLowerCase(); if (s) { setLogin(`kick~${s}`); setTyped(''); } }}><input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Any Kick channel" aria-label="Any Kick channel" /><button disabled={!typed.trim()}>Show</button></form>
         <div className="seg">{[['streams', 'Past streams'], ['clips', 'Top clips']].map(([k, l]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
         {tab === 'clips' && <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Period"><option value="LAST_DAY">Today</option><option value="LAST_WEEK">This week</option><option value="LAST_MONTH">This month</option><option value="ALL_TIME">All time</option></select>}</div>
-      {tab === 'streams' && <p className="dim">Open one and the moment finder reads its chat and sound, then marks the best parts on the timeline.</p>}
-      {list.error && <p className="dim">{list.error} <button onClick={list.reload}>Try again</button></p>}
-      {list.loading && who && <p className="dim">Loading</p>}
-      {!list.loading && !list.error && who && !list.data?.length && <p className="dim">{tab === 'streams' ? 'Kick has no past streams for this channel. It keeps them for about 30 days.' : 'No clips in this period.'}</p>}
-      <div className="kickrow">{!list.loading && list.data?.slice(0, 12).map((x) => <article key={x.id || x.slug}>
+      {tab === 'streams' && <p className="dim">Open one to watch and clip it. Moment finder can look through it for the best parts.</p>}
+      {list.error && !list.list && <p className="dim">{list.error} <button onClick={list.reload}>Try again</button></p>}
+      {list.busy && !list.list?.length && who && <p className="dim">Loading</p>}
+      {!list.busy && !list.error && who && !list.next && !list.list?.length && <p className="dim">{tab === 'streams' ? 'Kick has no past streams for this channel. It keeps them for about 30 days.' : 'No clips in this period. Kick often holds back clips from the last two weeks or so.'}</p>}
+      <div className="kickrow">{list.list?.map((x) => <article key={x.id || x.slug}>
         <button className="stream" aria-label={`${tab === 'streams' ? 'Open' : 'Save'} ${x.title}`} onClick={() => (tab === 'streams' ? go({ view: 'vod', id: x.id }) : save(x))}><span className="shot" style={{ backgroundImage: x.preview ? `url("${x.preview}")` : undefined }}><span className="num dur">{time(x.duration)}</span></span></button>
-        <strong title={x.title}>{x.title || 'Untitled stream'}</strong><span className="dim">{tab === 'streams' ? `${count(x.views)} viewers, ${new Date(x.publishedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : `${count(x.views)} views. Click to save.`}</span></article>)}</div>
+        <strong title={x.title}>{x.title || 'Untitled stream'}</strong><span className="dim">{tab === 'streams' ? `${count(x.views)} viewers, ${new Date(x.publishedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : `${count(x.views)} views. Click to save.`}</span></article>)}{list.list?.length > 0 && <More key={who + tab + period} of={list} />}</div>
     </section>
   );
 }
@@ -135,7 +135,7 @@ export function Radar({ find }) {
   const scouts = (radar?.scouts || []).filter((s) => ours(s.login)), follow = channels.filter((c) => c.live && ours(c.login) && !settings.scouts.includes(c.login)).slice(0, 6), I = cur && (TYPE[cur.type]?.[1] || MessageSquare);
   return (
     <div className="radar">
-      <header className="mf-top"><div className="grow"><h1>Moment finder{kick && <span className="beta">Beta</span>}</h1><p className="dim">Watches several streams for you and saves a video every time something clip-worthy happens.</p></div>
+      <header className="mf-top"><div className="grow"><h1>Moment finder{kick && <span className="beta">Beta</span>}</h1><p className="dim">Watches the streamers you add here and saves a video every time something clip-worthy happens. It is off for everyone else.</p></div>
         <button aria-expanded={how} className={how ? 'on' : ''} onClick={() => setHow(!how)}><CircleHelp size={16} />How it works</button>
         <button className={tune ? 'on' : ''} aria-expanded={tune} onClick={() => setTune(!tune)}><SlidersHorizontal size={16} />Settings</button></header>
       {(how || (radar && !scouts.length && !list?.length)) && <Steps />}
@@ -155,9 +155,9 @@ export function Radar({ find }) {
         <select aria-label="Kind of moment" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="">Every kind</option>{Object.entries(TYPE).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
         <select aria-label="Lowest score" value={f.min} onChange={(e) => setF({ ...f, min: Number(e.target.value) })}><option value={0}>Any score</option>{[50, 65, 80].map((n) => <option key={n} value={n}>Score {n} and up</option>)}</select>
         <select aria-label="Order" value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value })}><option value="newest">Newest first</option><option value="best">Best first</option></select>
-        {radar?.size > 0 && <span className="dim room" title="Oldest and weakest moments are cleared first when this fills up. Saved clips are never touched.">{size(radar.size)} of {size(radar.limit)} used</span>}
+        {radar?.size > 0 && <span className="dim room" title="Oldest and weakest moments are cleared first when this fills up. Saved clips are never touched.">{size(radar.size)} of {size(radar.limit)} used by saved moments</span>}
       </div>}
-      {list && !list.length ? <Empty title={f.state === 'new' && !f.login && !f.type && !f.min ? (scouts.length ? 'Listening' : 'Not watching anyone yet') : 'Nothing here'}>{f.state === 'new' && !f.login && !f.type && !f.min ? (scouts.length ? 'Moments land here on their own, each with a video, a score and the reason it was picked. The first minute or so on each stream goes to learning what normal chat looks like.' : 'Add a few streamers above. It only downloads a tiny picture and chat until something happens, so following many at once is fine.') : 'Try other filters.'}</Empty>
+      {list && !list.length ? <Empty title={f.state === 'new' && !f.login && !f.type && !f.min ? (scouts.length ? 'Listening' : 'Not watching anyone yet') : 'Nothing here'}>{f.state === 'new' && !f.login && !f.type && !f.min ? (scouts.length ? 'Moments land here on their own, each with a video, a score and the reason it was picked. The first minute or so on each stream goes to learning what normal chat looks like.' : 'Moment finder is off until you add a streamer above. Each saved moment is a full-quality video, usually 50 to 80 MB, and you set how much space they can take in Settings.' + (radar?.size > 0 ? ` The ${size(radar.size)} in use is from moments saved earlier. They are under All.` : '')) : 'Try other filters.'}</Empty>
         : list && cur && <div className="triage">
           <div className="finds">{list.map((x) => <Row key={x.id} f={x} on={x.id === cur.id} onClick={() => setSel(x.id)} />)}</div>
           <section className="focus" aria-label="Selected moment">

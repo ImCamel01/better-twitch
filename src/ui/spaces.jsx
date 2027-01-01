@@ -2,9 +2,9 @@
 // bar, and Kick's browse screen.
 import { useState } from 'react';
 import { Clapperboard, Library, Radio, WandSparkles } from 'lucide-react';
-import { Empty, call, useApp, useEvent, useLoad } from './lib.jsx';
+import { Empty, More, call, useApp, useEvent, useLoad, usePages } from './lib.jsx';
 import { LiveCard } from './home.jsx';
-import { LiveWall, useFollows } from './account.jsx';
+import { LiveWall, leadCount, useFollows, useWide } from './account.jsx';
 import './spaces.css';
 
 const KickMark = ({ size }) => <b className="kick-mark" aria-hidden="true" style={{ width: size, fontSize: size }}>K</b>;
@@ -55,17 +55,18 @@ export function SpaceSwitch() {
 
 export function KickHome() {
   const { go } = useApp(), { mine } = useFollows();
-  const top = useLoad(() => call('kickTop'), []);
-  const live = mine.filter((c) => c.live).sort((a, b) => b.live.viewers - a.live.viewers);
+  const top = usePages((page) => call('kickTop', page), []), wide = useWide();
+  const live = mine.filter((c) => c.live).sort((a, b) => b.live.viewers - a.live.viewers), led = live.length ? 0 : leadCount(top.list, wide);
   return (
     <div className="page">
       <header className="me hidden"><KickMark size={18} /><h1>Kick <Beta /></h1><p>Click a stream to watch and clip it, or search any channel at the top left. Kick is new here, so some things may break.</p></header>
-      {live.length > 0 ? <section aria-label="Your Kick streamers, live now"><LiveWall list={live} /></section> : top.data?.length > 0 && <LiveWall list={top.data.slice(0, 1)} />}
+      {live.length > 0 ? <section aria-label="Your Kick streamers, live now"><LiveWall list={live} /></section> : led > 0 && <LiveWall list={top.list.slice(0, led)} />}
       <section><h2>Biggest on Kick right now</h2>
-        {top.error ? <Empty title="Couldn't load Kick">{top.error} <button onClick={top.reload}>Try again</button></Empty>
-          : !top.data ? <p className="dim">Loading</p>
-          : !top.data.length ? <Empty title="Kick sent nobody">Search for a streamer at the top left.</Empty>
-          : <div className="grid wide">{top.data.map((c) => <LiveCard key={c.login} c={c} />)}</div>}
+        {top.error && !top.list ? <Empty title="Couldn't load Kick">{top.error} <button onClick={top.reload}>Try again</button></Empty>
+          : !top.list ? <p className="dim">Loading</p>
+          : !top.list.length ? <Empty title="Kick sent nobody">Search for a streamer at the top left.</Empty>
+          : <div className="grid wide">{top.list.slice(led).map((c) => <LiveCard key={c.login} c={c} />)}</div>}
+        <More of={top} button="Show more streams" />
       </section>
     </div>
   );

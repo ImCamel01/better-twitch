@@ -26,10 +26,10 @@ const tools = {
 };
 
 // Runs a program and resolves with its output. onLine sees each output line as it arrives.
-function run(bin, args, { onLine, signal, okCodes = [0] } = {}) {
+function run(bin, args, { onLine, signal, okCodes = [0], env } = {}) {
   return new Promise((resolve, reject) => {
     if (!bin) return reject(new Error('A required tool (yt-dlp or ffmpeg) is missing. Run "npm run setup" in the app folder.'));
-    const p = spawn(bin, args, { windowsHide: true, signal });
+    const p = spawn(bin, args, { windowsHide: true, signal, ...(env && { env }) });
     const out = [], err = [];
     let tail = '';
     const feed = (list) => (d) => {

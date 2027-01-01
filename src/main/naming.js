@@ -1,7 +1,7 @@
 // The rules for what files and folders are called. No files are touched here, so the window uses it too, to show an example.
 const { clean } = require('./names');
 
-const KINDS = { clip: 'folderClip', vertical: 'folderVertical', twitchClip: 'folderTwitchClip', screenshot: 'folderScreenshot', stream: 'folderStream', part: 'folderPart', kickClip: 'folderKickClip', project: 'folderProject' };
+const KINDS = { clip: 'folderClip', vertical: 'folderVertical', twitchClip: 'folderTwitchClip', screenshot: 'folderScreenshot', stream: 'folderStream', part: 'folderPart', kickClip: 'folderKickClip', youtube: 'folderYoutube', project: 'folderProject' };
 const pad = (n) => String(n).padStart(2, '0');
 const DATES = {
   ymd: (y, m, d) => `${y}-${m}-${d}`,

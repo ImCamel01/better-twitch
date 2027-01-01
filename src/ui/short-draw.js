@@ -80,26 +80,44 @@ export function drawText(ctx, e, s, pip) {
   [W, H] = dims(e);
   if (s.pip && pip) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.strokeRect(pip.x, pip.y, pip.w, pip.h); }
   if (e.tag.on && e.tag.text.trim()) drawTag(ctx, e);
-  if (s.page) drawCaptionOn(ctx, W, H, e.captions, s.page.words, s);
+  if (s.page) drawCaptionOn(ctx, W, H, s.page.y ? { ...e.captions, y: s.page.y } : e.captions, s.page.words, s);
   if (s.hook) drawHook(ctx, e);
   if (e.brand?.logo) drawLogo(ctx, e);
 }
 
 // Draws one frame of the picture part from the playing video, the way ffmpeg will.
 let small;
+// The picture on screen and its own second. A playing video's clock, and the picture it hands out, can each be one ahead of the other, which
+// would frame the last or first picture of a shot for its neighbour. So each picture is kept as it comes, together with its time.
+const shown = new WeakMap();
+function pictureOf(video) {
+  if (!video.requestVideoFrameCallback) return { pic: video, t: video.currentTime };
+  let s = shown.get(video);
+  if (!s) {
+    shown.set(video, s = { pic: document.createElement('canvas'), t: null });
+    const mine = s, keep = (_, meta) => {
+      const { videoWidth: w, videoHeight: h } = video;
+      if (!video.paused && w) { if (mine.pic.width !== w || mine.pic.height !== h) { mine.pic.width = w; mine.pic.height = h; } mine.pic.getContext('2d').drawImage(video, 0, 0); mine.t = meta.mediaTime; }
+      video.requestVideoFrameCallback(keep);
+    };
+    video.requestVideoFrameCallback(keep);
+  }
+  return !video.paused && !video.seeking && s.t !== null && Math.abs(s.t - video.currentTime) < 0.25 ? s : { pic: video, t: video.currentTime };
+}
+
 export function drawPicture(ctx, e, part, video) {
   const sw = video.videoWidth, sh = video.videoHeight, [W, H] = dims(e);
   if (!sw) return null;
-  const { blur, items } = boxes(e, part, sw, sh, video.currentTime);
+  const { pic, t } = e.follow ? pictureOf(video) : { pic: video, t: video.currentTime }, { blur, items } = boxes(e, part, sw, sh, t);
   if (blur) {
     small ||= document.createElement('canvas');
     if (small.width !== W / 4 || small.height !== H / 4) { small.width = W / 4; small.height = H / 4; }
     const s = boxes({ ...e, layout: 'fill', follow: null, game: { x: 0.5, y: 0.5, zoom: 1 } }, { zoom: 1 }, sw, sh).items[0].src, c = small.getContext('2d');
     c.filter = 'blur(10px) brightness(.62)';
-    c.drawImage(video, s.x, s.y, s.w, s.h, -12, -21, W / 4 + 24, H / 4 + 42); // a little oversize, so the blur doesn't fade at the edges
+    c.drawImage(pic, s.x, s.y, s.w, s.h, -12, -21, W / 4 + 24, H / 4 + 42); // a little oversize, so the blur doesn't fade at the edges
     ctx.drawImage(small, 0, 0, W, H);
   }
-  for (const { src: s, dst: d } of items) ctx.drawImage(video, s.x, s.y, s.w, s.h, d.x, d.y, d.w, d.h);
+  for (const { src: s, dst: d } of items) ctx.drawImage(pic, s.x, s.y, s.w, s.h, d.x, d.y, d.w, d.h);
   return items.find((i) => i.edge)?.dst;
 }
 

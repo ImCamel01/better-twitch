@@ -23,7 +23,7 @@ function explain(status, error = {}, schema) {
   if (/^input/.test(param || '')) return new AiError("That GPT model can't look at pictures or read this much. Pick another one in Settings.", 'model');
   if (status === 401) return new AiError(WHY.subscription_sharing_invalid_user[0], 'connect', { refused: true });
   if (status === 403) return new AiError("ChatGPT doesn't allow this for your account or where you are.", 'plan');
-  return new AiError(`GPT couldn't answer${code ? ` (${String(code).slice(0, 80)})` : ''}. Try again, or pick another model in Settings.`, 'answer');
+  return new AiError(`No answer came back${code ? ` (${String(code).slice(0, 80)})` : ''}. Try again, or pick another model in Settings.`, 'answer');
 }
 
 // The events of a stream, one by one.
@@ -58,7 +58,7 @@ function answerIn(text, schema) {
   const s = text.trim(), a = s.indexOf('{'), b = s.lastIndexOf('}');
   let v; try { v = JSON.parse(s); } catch { try { v = JSON.parse(s.slice(a, b + 1)); } catch {} }
   const bad = v === undefined ? 'not JSON' : misfit(schema, v);
-  if (bad) { console.error('gpt answer', bad); throw new AiError("GPT's answer came back in a shape the app can't use. Try again, or pick another model in Settings.", 'answer'); }
+  if (bad) { console.error('gpt answer', bad); throw new AiError("The answer came back in a shape the app can't use. Try again, or pick another model in Settings.", 'answer'); }
   return v;
 }
 
@@ -116,7 +116,7 @@ class Gpt {
     try { return await this.answer({ model, system, text, images, schema, stop, onProgress }); }
     catch (e) {
       if (signal?.aborted || !stop.aborted) throw e;
-      throw work.aborted ? new AiError('GPT was disconnected while it was working.', 'connect') : new AiError('GPT took too long. Try again, or try a shorter clip.', 'answer');
+      throw work.aborted ? new AiError('GPT was disconnected while it was working.', 'connect') : new AiError('That took too long. Try again, or try a shorter clip.', 'answer');
     }
   }
   async answer({ model, system, text, images, schema, stop, onProgress }) {
@@ -150,12 +150,12 @@ class Gpt {
         else if (e.type === 'response.completed') {
           const parts = (e.response?.output || []).filter((o) => o.type === 'message').flatMap((o) => o.content || []);
           const no = parts.find((p) => p.type === 'refusal');
-          if (no) throw new AiError(`GPT said no: ${String(no.refusal).slice(0, 300)}`, 'answer');
+          if (no) throw new AiError(`The answer was no: ${String(no.refusal).slice(0, 300)}`, 'answer');
           return parts.filter((p) => p.type === 'output_text').map((p) => p.text).join('') || text;
         }
         else if (e.type === 'response.failed') throw explain(0, e.response?.error || {}, schema);
         else if (e.type === 'error') throw explain(0, e.error || e, schema);
-        else if (e.type === 'response.incomplete') throw new AiError('GPT stopped before it was done. Try again, or try a shorter clip.', 'answer');
+        else if (e.type === 'response.incomplete') throw new AiError('It stopped before it was done. Try again, or try a shorter clip.', 'answer');
       }
       throw new AiError(BUSY, 'busy', { again: true }); // it ended without saying it was complete
     } finally { clearTimeout(timer); }

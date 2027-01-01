@@ -6,7 +6,7 @@ import prefs from '../main/prefs.js';
 import naming from '../main/naming.js';
 import { AccountSettings } from './account.jsx';
 import './settings.css';
-import { PresetList } from './auto.jsx';
+import { StyleList } from './auto.jsx';
 import { AiAccounts, GptModels } from './ai.jsx';
 import { call, useApp, useEvent } from './lib.jsx';
 import { Brands } from './brands.jsx';
@@ -80,7 +80,7 @@ function Setting({ p }) {
   const { settings, setSettings } = useApp(), value = settings[p.id], save = (v) => setSettings({ [p.id]: v });
   return (
     <div className={`setting ${p.captions || (['text', 'rows', 'numbers'].includes(p.type) && !p.models) ? 'stacked' : ''}`} data-setting={p.id}>
-      <div><h3>{p.name}{!same(value, p.default) && <button className="plain" onClick={() => save(p.default)} aria-label={`Reset: ${p.name}`}><RotateCcw size={12} />Reset</button>}</h3>{p.help && <p className="dim">{p.help}</p>}</div>
+      <div><h3>{p.name}{!same(value, p.default) && <button className="plain" onClick={() => save(p.default)} aria-label={`Reset: ${p.name}`}><RotateCcw size={12} />Reset</button>}</h3>{p.help && <p className="dim">{p.help}</p>}{p.each && <dl className="each">{p.options.map(([k, l]) => <div key={k} className={`${k === value ? 'on' : ''}${p.risky === k ? ' risky' : ''}`}><dt>{l}</dt><dd>{p.each[k]}</dd></div>)}</dl>}</div>
       <Control p={p} value={value} save={save} />
     </div>
   );
@@ -144,7 +144,7 @@ function AppSettings() {
 const EXTRA = {
   'Twitch account': [AccountSettings, ['Sign in to Twitch', 'login log out follow import account incognito private mode turbo']],
   AI: [AiAccounts, ['Connect Claude', 'claude code plan anthropic ai auto clipper sign in connected login'], ['Connect GPT', 'chatgpt plan openai ai auto clipper sign in disconnect connected login account']],
-  'Auto Clipper': [PresetList, ['Your presets', 'auto clipper saved named choices rename delete']],
+  'Auto Clipper': [StyleList, ['Your styles', 'auto clipper preset presets saved named choices rename delete imitate copy']],
   Brands: [Brands, ['Your brands', 'brand kit logo watermark end card outro colors font caption look new brand']],
   Layout: [LayoutSettings, ['Panel sizes', 'resize width height reset']],
   'Files and folders': [FolderSettings, ['Where files are saved', 'folder location path drive move open clips directory editor projects']],

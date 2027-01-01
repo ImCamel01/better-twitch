@@ -22,7 +22,7 @@ const Pick = ({ label, value, options, onChange }) => <div className="seg" role=
 const Check = ({ on, onChange, children }) => <label className="check"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />{children}</label>;
 
 // A small drawing of each layout, so it can be picked by eye.
-function LayoutIcon({ k }) {
+export function LayoutIcon({ k }) {
   const face = <circle r="3.4" />;
   return <svg viewBox="0 0 27 48" aria-hidden="true"><rect className="scr" width="27" height="48" rx="3" />
     {k === 'split' && <><rect className="cam" width="27" height="17" rx="3" /><g transform="translate(13.5 9)">{face}</g></>}
@@ -124,7 +124,7 @@ export function Shorts({ clip: id, onClose }) {
   const jobs = useJobs(), job = jobs.find((j) => j.id === sent) || jobs.findLast((j) => j.clip === id && active(j));
 
   // New captions; on a clip nobody has edited yet, silence is cut too when the settings ask for it. Undo brings it back.
-  const arrive = (words) => { const p = live.current.prefs, cut = p?.fresh && p.autoCut && words.length; if (cut) { push((d) => ({ words, edit: { ...d.edit, parts: tighten(d.edit.parts, words, p.gap) } })); toast({ text: 'Cut out the silence. Undo brings it back.' }); p.fresh = false; } else setDoc((d) => ({ ...d, words })); };
+  const arrive = async (words) => { const p = live.current.prefs, cut = p?.fresh && p.autoCut && words.length; if (cut) { const quiet = await call('shortQuiet', id).catch(() => null); if (!here.current) return; push((d) => ({ words, edit: { ...d.edit, parts: tighten(d.edit.parts, words, p.gap, 0.15, quiet) } })); toast({ text: 'Cut out the silence. Undo brings it back.' }); p.fresh = false; } else setDoc((d) => ({ ...d, words })); };
   const listen = () => {
     setListening({ percent: 0 });
     call('shortListen', id).then((words) => { if (here.current) { arrive(words); if (!words.length) toast({ text: "Didn't hear anyone talking in this clip." }); } }, (e) => here.current && fail(toast)(e)).finally(() => here.current && setListening(null));
@@ -159,7 +159,7 @@ export function Shorts({ clip: id, onClose }) {
     setDoc((d) => { const n = { ...d, ...next(d) }; if (!key || key !== lastKey.current) past.current = [...past.current.slice(-60), d]; lastKey.current = key || null; save({ edit: n.edit, ...(n.words !== d.words ? { words: n.words } : {}) }); return n; });
   };
   const change = (patch, key) => push((d) => ({ edit: { ...d.edit, ...patch } }), key);
-  const inside = (k) => (patch, key) => push((d) => ({ edit: { ...d.edit, [k]: { ...d.edit[k], ...patch } } }), key && `${k}.${key}`);
+  const inside = (k) => (patch, key) => push((d) => ({ edit: { ...d.edit, [k]: { ...d.edit[k], ...patch, ...(k === 'captions' && patch.y !== undefined ? { moves: undefined } : {}) } } }), key && `${k}.${key}`);
   const undo = () => { const d = past.current.pop(); if (!d) return; lastKey.current = null; setDoc((x) => ({ edit: d.edit, words: d.words || x.words })); save({ edit: d.edit, ...(d.words ? { words: d.words } : {}) }); };
 
   const edit = doc?.edit, words = doc?.words, fps = s?.fps || 60;
@@ -320,7 +320,7 @@ export function Shorts({ clip: id, onClose }) {
           <span className="num">{secs(Math.max(0, now))} <span className="dim">of {secs(kept)}</span></span>{s.prefs.goal > 0 && kept > s.prefs.goal + 0.05 && <span className="over">{(kept - s.prefs.goal).toFixed(1)}s over your {time(s.prefs.goal)} goal</span>}
           <button onClick={cutHere} title="Split at the playhead"><Scissors size={16} />Split <kbd>S</kbd></button>
           <button disabled={edit.parts.length < 2} onClick={drop} title="Remove this piece"><Trash2 size={16} />Remove piece</button>
-          <button disabled={!words?.length} title={words ? 'Removes the stretches where nobody talks' : 'Needs captions first'} onClick={() => { const n = tighten(edit.parts, words, s.prefs.gap), was = edit.parts.reduce((t, p) => t + p.b - p.a, 0), is = n.reduce((t, p) => t + p.b - p.a, 0); if (was - is > 0.2) { setParts(n); toast({ text: `Cut ${(was - is).toFixed(1)} seconds of silence` }); } else toast({ text: 'No gaps to cut' }); }}>Cut out silence</button>
+          <button disabled={!words?.length} title={words ? 'Removes the stretches where nothing happens' : 'Needs captions first'} onClick={async () => { const n = tighten(edit.parts, words, s.prefs.gap, 0.15, await call('shortQuiet', id).catch(() => null)), was = edit.parts.reduce((t, p) => t + p.b - p.a, 0), is = n.reduce((t, p) => t + p.b - p.a, 0); if (was - is > 0.2) { setParts(n); toast({ text: `Cut ${(was - is).toFixed(1)} seconds of silence` }); } else toast({ text: 'No gaps to cut' }); }}>Cut out silence</button>
           <span className="grow" />
           <label className="row"><span className="dim">This piece</span><select value={part.layout || ''} aria-label="Layout of this piece" onChange={(e) => { const k = e.target.value; setPart({ layout: k || undefined }); if (NEEDS_CAM.includes(k) && !edit.cam) setDrawing(true); }}><option value="">Same layout</option>{Object.entries(LAYOUTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           <select value={part.zoom} aria-label="Zoom of this piece" onChange={(e) => setPart({ zoom: Number(e.target.value) })}>{[1, 1.2, 1.4, 1.7, 2, 2.5].map((n) => <option key={n} value={n}>{n === 1 ? 'No punch-in' : `${n}x punch-in`}</option>)}</select>

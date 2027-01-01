@@ -7,8 +7,6 @@ import './ai.css';
 
 const USES = { auto: 'aiAuto', chat: 'aiChat' }, NAMES = { claude: 'Claude', gpt: 'GPT' };
 export const USAGE = 'https://chatgpt.com/settings/usage';
-const INSTALL = window.app.platform === 'win32' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
-const TERMINAL = window.app.platform === 'win32' ? 'PowerShell' : 'Terminal';
 
 // How one account is doing: { status, check, checking }. status is null until it is known.
 export function useAccount(id) {
@@ -29,23 +27,35 @@ export function useAi(use) {
   return { id, name: NAMES[id], ...useAccount(id) };
 }
 
-function Command({ text }) {
-  const { toast } = useApp();
-  return <span className="auto-cmd"><code>{text}</code><button className="icon ghost" aria-label={`Copy ${text}`} onClick={() => call('copy', text).then(() => toast({ text: 'Copied' }), (e) => toast({ text: e.message, bad: true }))}><Copy size={15} /></button></span>;
-}
+const GUIDE = 'https://code.claude.com/docs/en/setup', PLANS = 'https://claude.com/pricing';
+const mb = (n) => Math.round(n / 1e6);
 
-// Shown until Claude Code is on this computer and signed in. Signing in happens in Claude Code itself, never in this app.
+// Shown until Claude Code is on this computer and signed in: one button does what is left. Signing in happens on Claude Code's own
+// page in the browser, never in this app. The work is in src/main/claude-setup.js.
 function ConnectClaude({ status, check, checking, title = 'First, connect your Claude plan' }) {
-  return <section className="auto-connect" aria-label="Connect your Claude plan">
+  const { toast, setSettings } = useApp(), { found, old, lost, doing, phase, percent, got, size, inWindow, problem, failed, details } = status;
+  const go = (o) => call('aiConnect', 'claude', o).then((s) => s.ready && toast({ text: 'Claude is connected' }), (e) => toast({ text: e.message, bad: true })), stop = () => call('aiCancel', 'claude'), web = (url) => call('openExternal', url);
+  const again = useRef(); again.current = () => { if (!doing && !checking) check(); };
+  useEffect(() => { const back = () => again.current(); window.addEventListener('focus', back); return () => window.removeEventListener('focus', back); }, []); // done somewhere else meanwhile
+  const installed = found && !old, Step = ({ n, is, name, children }) => <li className={is} aria-current={is === 'now' ? 'step' : undefined}><strong>{name}</strong><div className="ai-step">{children}</div></li>;
+  return <section className="auto-connect ai-setup" aria-label="Connect your Claude plan">
     <h2>{title}</h2>
-    <p className="dim">The app uses the Claude Code on this computer, signed in with your own Claude plan. You do this once. The app never sees your login.</p>
-    {status.problem && <p className="auto-bad">{status.problem}</p>}
+    <p className="dim">You need a paid Claude plan, like Pro or Max. The app never sees your password. <button className="link" onClick={() => web(PLANS)}>See the plans</button></p>
     <ol>
-      <li className={status.found ? 'done' : ''}><strong>Install Claude Code</strong>{status.found ? <span className="dim">Already installed.</span> : <><span className="dim">Open {TERMINAL}, paste this, press Enter.</span><Command text={INSTALL} /></>}</li>
-      <li><strong>Start it</strong><span className="dim">In {TERMINAL}, type this and press Enter.</span><Command text="claude" /></li>
-      <li><strong>Sign in</strong><span className="dim">Type this, pick your Claude account, and finish in the browser.</span><Command text="/login" /></li>
+      {Step({ name: old ? 'Update Claude Code' : 'Install Claude Code', is: installed ? 'done' : doing === 'install' ? 'now' : '', children: installed ? <span className="dim">It's on this computer.</span>
+        : doing === 'install' ? <><span role="status">{phase === 'setup' ? 'Almost there, setting it up' : size ? `Downloading, ${mb(got)} of ${mb(size)} MB` : 'Downloading, this can take a few minutes'}</span><progress className="ai-progress" max="100" {...(percent == null ? {} : { value: percent })} aria-label="Installing Claude Code" /></>
+          : <span className="dim">{old ? `Yours is version ${status.version}, which is too old for this app.` : "Anthropic's free helper program. About 350 MB."}</span> })}
+      {Step({ name: 'Sign in', is: doing === 'signin' ? 'now' : '', children: doing === 'signin' ? <span role="status">{inWindow ? 'Follow the steps in the window that opened.' : 'Your browser opened a Claude page. Sign in there, then come back.'}</span> : <span className="dim">Your browser opens Claude's own page. Use your Claude account.</span> })}
     </ol>
-    <div className="row"><button className="primary" onClick={check} disabled={checking}><RotateCcw size={16} />{checking ? 'Checking' : "I did it, check again"}</button></div>
+    {problem && !doing && <div className="ai-trouble" role="alert"><p className="auto-bad">{problem}</p>{details && <details><summary>What the installer said</summary><pre>{details}</pre><button className="tiny" onClick={() => call('copy', details).then(() => toast({ text: 'Copied' }))}><Copy size={13} />Copy</button></details>}</div>}
+    <div className="row wrap">
+      {doing ? <><button onClick={stop}>Cancel</button>{doing === 'check' && <span className="dim" role="status">Looking for Claude Code</span>}</> : lost ? <button className="primary" onClick={() => { setSettings({ autoClaudePath: '' }); check(); }}>Find it for me</button>
+        : <button className="primary" onClick={() => go()}>{failed ? 'Try again' : installed ? 'Sign in' : old ? 'Update and sign in' : 'Install and sign in'}</button>}
+      {!doing && !installed && !lost && failed === 'install' && <button className="ghost" onClick={() => web(GUIDE)}><ExternalLink size={14} />Other ways to install</button>}
+      {!doing && installed && failed === 'signin' && <button className="ghost" onClick={() => go({ inWindow: true })}>Sign in in a window</button>}
+      {!doing && <button className="ghost" onClick={() => stop().then(check)} disabled={checking}>{checking ? 'Checking' : 'Check again'}</button>}
+      {doing === 'signin' && !inWindow && <button className="ghost" onClick={() => go({ inWindow: true })}>Nothing opened? Use a window instead</button>}
+    </div>
   </section>;
 }
 
@@ -122,9 +132,9 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 function ClaudeAccount() {
   const { status, check, checking } = useAccount('claude'), [how, setHow] = useState(false);
   return <div className="ai-account"><div className="setting"><div><i className="ai-mark"><Asterisk size={24} /></i><h3>Claude{status && <span className={status.ready ? 'ai-on' : 'ai-off'}>{status.ready && <Check size={15} />}{status.ready ? 'Connected' : 'Not connected'}</span>}</h3>
-    <p className="dim">{!status ? 'Checking for Claude Code' : status.ready ? `Uses the Claude Code on this computer${status.plan ? `, on your ${cap(status.plan)} plan` : ''} (version ${status.version}). To disconnect, type /logout in Claude Code.` : 'Uses your own Claude plan, through Claude Code on this computer.'}</p></div>
-    {status && (status.ready ? <button onClick={check} disabled={checking}><RotateCcw size={14} />{checking ? 'Checking' : 'Check again'}</button> : <button aria-expanded={how} onClick={() => setHow(!how)}>{how ? 'Hide the steps' : 'Connect'}</button>)}</div>
-    {status && !status.ready && how && <ConnectClaude status={status} check={check} checking={checking} title="Connect your Claude plan" />}</div>;
+    <p className="dim">{!status ? 'Checking for Claude Code' : status.ready ? `Uses the Claude Code on this computer${status.plan ? `, on your ${cap(status.plan)} plan` : ''} (version ${status.version}). To disconnect, sign out in Claude Code.` : 'Uses your own Claude plan, through Claude Code on this computer.'}</p></div>
+    {status && (status.ready ? <button onClick={check} disabled={checking}><RotateCcw size={14} />{checking ? 'Checking' : 'Check again'}</button> : <button aria-expanded={how} onClick={() => setHow(!how)}>{how ? 'Hide' : 'Connect'}</button>)}</div>
+    {status && !status.ready && (how || status.doing) && <ConnectClaude status={status} check={check} checking={checking} title="Connect your Claude plan" />}</div>;
 }
 function GptAccount() {
   const { status } = useAccount('gpt'), { toast } = useApp(), [busy, setBusy] = useState(false);

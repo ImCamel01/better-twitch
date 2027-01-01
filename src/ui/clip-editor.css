@@ -44,17 +44,23 @@
 .ce-card strong { font-size: 12px; font-weight: 550; color: var(--dim); }
 .ce-card ul { margin: 0; padding-left: 16px; }
 .ce-card em { color: var(--dim); }
-.ce-card-buttons { display: flex; gap: 8px; } .ce-layout .ce-card-buttons { flex-wrap: wrap; align-items: center; } .ce-layout .ce-card-buttons .ce-hint { margin: 0; font-size: 12.5px; }
+.ce-card-buttons { display: flex; gap: 8px; }
 
 /* the assistant */
-.as { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13.5px; line-height: 1.45; }
+.as { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 13.5px; line-height: 1.45; }
 .as-top { display: flex; justify-content: space-between; padding: 6px 8px 0; } .clip-editor .as-top button { min-height: 28px; padding: 0 8px; font-size: 12.5px; background: none; color: var(--dim); } .clip-editor .as-top button:hover:not(:disabled) { background: var(--raise); color: var(--text); }
 .as-old { margin: 4px 8px 0; max-height: 240px; flex: none; overflow-y: auto; border-radius: 10px; background: var(--raise); padding: 4px; } .as-old p { padding: 8px 10px; color: var(--dim); }
 .clip-editor .as-old button { width: 100%; justify-content: space-between; background: none; font-weight: 500; } .as-old span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .as-old em { flex: none; font-style: normal; font-size: 12px; color: var(--dim); } .clip-editor .as-old button:hover { background: var(--up, #3a3a40); }
 .as-talk { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 13px; padding: 14px 15px; user-select: text; } .as-talk p { margin: 0; overflow-wrap: anywhere; } .as-talk > :first-child { margin-top: 0; }
 .as-hello { margin-top: auto !important; display: grid; gap: 4px; } .as-hello p { color: var(--dim); margin-bottom: 8px !important; }
-.clip-editor .as-hello button { justify-content: flex-start; background: none; min-height: 32px; margin: 0 -10px; padding: 0 10px; font-weight: 520; } .clip-editor .as-hello button:hover:not(:disabled) { background: var(--raise); }
+.clip-editor .as-hello button { text-align: left; white-space: normal; justify-content: space-between; background: none; border: 1px solid var(--line); min-height: 36px; padding: 0 12px; font-weight: 520; } .as-hello button svg { flex: none; color: var(--dim); } .clip-editor .as-hello button:hover:not(:disabled) { background: var(--raise); }
 .as-you { align-self: flex-end; max-width: 88%; padding: 9px 13px; border-radius: 13px 13px 4px 13px; background: var(--up, #3a3a40); white-space: pre-wrap; }
+.as-you > .as-pills:not(:first-child) { margin-top: 8px; } .as-you .as-pills span { background: rgb(0 0 0 / .22); }
+.clip-editor .as-link { display: inline; min-height: 0; padding: 0; background: none; font-weight: inherit; text-align: left; white-space: normal; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2.5px; text-decoration-color: var(--dim); user-select: text; } .clip-editor .as-link:hover { background: none; text-decoration-color: currentColor; }
+.as-table { overflow-x: auto; } .as-table table { border-collapse: collapse; font-size: 12.5px; } .as-table :is(td, th) { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; min-width: 70px; } .as-table th { font-weight: 560; color: var(--dim); }
+.as-drop { position: absolute; inset: 8px; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 8px; border-radius: 13px; background: rgb(28 28 31 / .94); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .4); font-weight: 560; pointer-events: none; }
+.as-at { margin: 0 10px -4px; padding: 5px; border-radius: 12px; background: var(--raise); display: grid; } .as-at em { display: flex; align-items: center; gap: 5px; padding: 5px 8px; font-style: normal; font-size: 12px; color: var(--dim); } .as-at p { margin: 0; padding: 4px 8px 8px; color: var(--dim); }
+.clip-editor .as-at button { justify-content: flex-start; min-height: 30px; padding: 0 8px; background: none; font-weight: 500; min-width: 0; } .as-at span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .as-at svg { flex: none; } .clip-editor .as-at button:is(:hover, [aria-selected="true"]) { background: var(--up, #3a3a40); }
 .as-answer { display: grid; gap: 10px; justify-items: start; } .as-answer > * { max-width: 100%; } .as-answer.bad > p { color: #ff9c88; } .as-answer strong { font-weight: 640; }
 .as-answer > ul:not(.as-steps) { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .as-steps { list-style: none; margin: 0; padding: 1px 0 1px 12px; border-left: 2px solid var(--line); display: grid; gap: 7px; } .as-steps li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; } .as-steps svg { margin-top: 2.5px; color: #7fd49b; } .as-steps .failed { color: var(--dim); } .as-steps .failed svg { color: var(--dim); }
@@ -67,7 +73,7 @@
 .as-ask textarea { min-height: 22px; padding: 0 2px; border: 0; background: none; resize: none; outline: 0; font: inherit; color: inherit; line-height: 1.5; }
 .as-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; } .as-pills span { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 26px; padding: 0 9px; border-radius: 7px; background: var(--raise); font-size: 12.5px; } .as-pills b { font-weight: 540; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .as-pills svg { flex: none; } .clip-editor .as-pills button { min-height: 22px; width: 22px; padding: 0; background: none; color: var(--dim); }
 .as-bar { display: flex; align-items: center; gap: 2px; margin: 0 -3px -3px -5px; } .as-bar .sp { flex: 1; } .clip-editor .as-bar button { width: 30px; min-height: 30px; padding: 0; background: none; color: var(--dim); } .clip-editor .as-bar button:hover:not(:disabled) { background: var(--raise); color: var(--text); }
-.as-model { position: relative; display: flex; align-items: center; min-width: 0; } .clip-editor .as-model select { appearance: none; min-height: 28px; max-width: 170px; padding: 0 24px 0 8px; border: 0; background: none; font-weight: 550; text-overflow: ellipsis; } .clip-editor .as-model select:hover { background: var(--raise); } .as-model svg { position: absolute; right: 7px; color: var(--dim); pointer-events: none; }
+.as-model { position: relative; display: flex; align-items: center; min-width: 0; } .clip-editor .as-model select { appearance: none; field-sizing: content; width: auto; min-height: 28px; max-width: 170px; padding: 0 24px 0 8px; border: 0; background: none; font-weight: 550; text-overflow: ellipsis; } .clip-editor .as-model select:hover { background: var(--raise); } .as-model svg { position: absolute; right: 7px; color: var(--dim); pointer-events: none; }
 .clip-editor .as-bar button.as-go, .clip-editor .as-bar button.as-go:hover:not(:disabled) { border-radius: 50%; background: var(--text); color: #161618; }
 .ce-chat > .ce-status { flex: none; justify-content: flex-start; padding: 0 15px 10px; } .ce-chat > .ce-status:not(:has(*)):empty, .ce-stage > .ce-status:empty { display: none; }
 .ce-stage > .ce-status { flex: none; justify-content: flex-start; padding: 0 12px; }
@@ -93,15 +99,26 @@
 .clip-editor .ce-script button.ce-time { border: 0; background: transparent; min-height: 0; padding: 0; margin-right: 7px; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
 
 .ce-space { position: relative; }
-.clip-editor .ce-layout.shorts { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 0 14px 6px; overflow-y: auto; }
-.ce-layout-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
-.clip-editor .ce-layout-kinds button { background: none; color: var(--dim); } .clip-editor .ce-layout-kinds button[aria-pressed="true"] { background: var(--raise); color: var(--text); }
-.ce-follow { display: inline-flex; align-items: center; gap: 6px; } .clip-editor .ce-follow[aria-pressed="true"] { background: var(--raise); color: var(--gold, var(--accent)); }
-.ce-layout-views { flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 14px; }
-.ce-layout-source { flex: 1; min-width: 0; }
-.clip-editor .shorts .source, .clip-editor .ce-layout-source .source { max-height: none; }
-.ce-layout-views canvas { height: min(100%, 520px); aspect-ratio: 9 / 16; border-radius: 12px; border: 1px solid var(--line); }
-.clip-editor .ce-layout .source .crop, .clip-editor .ce-layout .source .cam { min-height: 0; }
+/* The Layout screen: both pictures the same height, as big as fits with both steps under them and never bigger than is useful. */
+.clip-editor .ce-layout.shorts { container-type: size; position: absolute; inset: 0; display: flex; padding: 0; overflow-y: auto; }
+.lay { --h: max(170px, min(400px, calc((100cqw - 44px) / (var(--r) + .5625)), calc(100cqh - 356px))); box-sizing: border-box; width: min(100%, max(660px, calc(var(--h) * (var(--r) + .5625) + 42px))); margin: auto; padding: 6px 14px 0; display: grid; gap: 10px; }
+.lay-views { display: flex; justify-content: center; gap: 14px; }
+.lay-views figure { margin: 0; display: grid; gap: 6px; } .lay-views figcaption { font-size: 12px; font-weight: 550; color: var(--dim); }
+.clip-editor .lay .source { width: calc(var(--h) * var(--r)); height: var(--h); max-height: none; margin: 0; border-radius: 10px; }
+.lay-phone > div { position: relative; height: var(--h); aspect-ratio: 9 / 16; border-radius: 10px; overflow: hidden; background: #000; } .lay-phone canvas { display: block; width: 100%; height: 100%; }
+.lay-phone p { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; background: rgb(12 12 14 / .62); font-size: 13px; text-align: center; }
+.clip-editor .lay .source .crop, .clip-editor .lay .source .cam { min-height: 0; } .lay .source .crop.still { cursor: default; pointer-events: none; }
+.lay-say { margin: 0; min-height: 30px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--dim); text-align: center; } .lay-say .bad { color: var(--bad, #ff8a80); }
+.clip-editor .lay :is(.lay-say, .ce-hint) button { min-height: 26px; padding: 0 9px; font-size: 12.5px; color: var(--text); }
+.lay-steps { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
+.lay-steps section { padding: 12px 14px 14px; border-radius: 11px; background: var(--sheet, var(--panel)); display: grid; align-content: start; gap: 10px; }
+.lay-steps h3 { margin: 0; min-height: 24px; display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; } .lay-steps h3 b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--raise); font-size: 12px; } .lay-steps h3 label { flex: 1; } .lay-steps .switch:disabled { opacity: .4; cursor: default; }
+.lay-steps .ce-hint { margin: 0; font-size: 12.5px; line-height: 1.4; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.clip-editor .lay .layouts { grid-template-columns: repeat(5, minmax(0, 1fr)); } .clip-editor .lay .layouts button { gap: 7px; padding: 9px 4px 8px; font-size: 12px; background: none; color: var(--dim); } .clip-editor .lay .layouts button:hover { background: var(--raise); } .clip-editor .lay .layouts button[aria-pressed="true"] { background: var(--raise); color: var(--text); } .lay .layouts svg { height: 44px; }
+.lay-options { display: grid; gap: 6px; } .lay-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 13px; } .lay-row .seg button { flex: 1; min-width: 0; min-height: 26px; padding: 0 4px; font-size: 12.5px; white-space: nowrap; background: none; color: var(--dim); } .lay-row .seg button[aria-pressed="true"] { background: var(--up); color: var(--text); }
+.clip-editor .lay-go button.primary, .clip-editor .lay-go button.primary:hover:not(:disabled) { background: var(--text); color: #161618; font-weight: 600; } .clip-editor .lay-go button.primary:hover:not(:disabled) { filter: brightness(.92); } .lay-steps h3 { color: var(--text); }
+.lay-go { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 8px 0; background: #111113; } .lay-go .ce-hint { flex: 1; margin: 0; font-size: 12.5px; text-align: right; }
+@container (max-width: 700px) { .clip-editor .lay .layouts button { font-size: 11px; padding: 8px 2px; } .lay-steps section { padding: 10px; } .lay-row { grid-template-columns: 1fr; gap: 3px; } }
 .clip-editor .ed-pick .ed-choice { display: grid; justify-content: stretch; align-content: start; justify-items: stretch; gap: 3px; padding: 6px 6px 10px; }
 
 /* The Memes panel: quiet rows, one press each. */

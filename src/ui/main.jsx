@@ -23,6 +23,7 @@ import { ModeChoice, ModeSwitch, useFollows } from './account.jsx';
 import { KickHome, KickSearch, StartScreen } from './spaces.jsx';
 import { TitleBar } from './titlebar.jsx';
 import { Ambient } from './ambient.jsx';
+import './watch-draw.js';
 
 function Rail({ route, slim, setWide }) {
   const { go, settings, recording, toast, downloads, space } = useApp();
@@ -42,6 +43,7 @@ function Rail({ route, slim, setWide }) {
       if (r.kind === 'vod') go({ view: 'vod', id: r.id, at: r.at });
       if (r.kind === 'search') go({ view: 'search', q: r.q });
       if (r.kind === 'clip') { await call('download', { url: r.url }); toast({ text: 'Saving that clip to your library' }); }
+      if (r.kind === 'video') go({ view: 'downloads', link: q });
       setQ(''); input.current.blur();
     } catch (err) { toast({ text: err.message, bad: true }); }
   };
@@ -187,7 +189,7 @@ function App() {
         {['library', 'verticals', 'downloads'].includes(route.view) && <LibraryShell tab={route.view}>
           {route.view === 'library' && <Library clip={route.clip} />}
           {route.view === 'verticals' && <Verticals id={route.id} />}
-          {route.view === 'downloads' && <Downloads />}
+          {route.view === 'downloads' && <Downloads link={route.link} />}
         </LibraryShell>}
         {route.view === 'editor' && (route.project || route.clips || route.auto ? <ClipEditor key={route.project || (route.auto ? `auto-${route.auto}` : 'new')} project={route.project} auto={route.auto} title={route.title} clips={route.clips} from={route.from} say={route.say} /> : route.id ? <Editor id={route.id} /> : <Projects page={route.page} />)}
         {route.view === 'auto' && <AutoClipper clips={route.clips} />}

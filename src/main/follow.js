@@ -7,28 +7,38 @@ const path = require('path');
 const { tools } = require('./tools');
 const { camera } = require('./follow-path');
 
-const FPS = 5, W = 640, DIST = path.join(__dirname, '../../dist/follow');
+const FPS = 5, LIPS = 15, W = 640, DIST = path.join(__dirname, '../../dist/follow');
 const known = new Map(); // what was seen, by file and stretch, while the app is open
 let line = Promise.resolve();
 
-// Small frames of one stretch, one after another.
+// Every frame of one stretch, small, with its own time: { px, t }. A cut is only on the right picture when no frame is skipped.
 async function* frames(file, [a, b], h, signal) {
-  const child = spawn(tools.ffmpeg, ['-hide_banner', '-v', 'error', '-nostdin', '-ss', a.toFixed(3), '-t', (b - a).toFixed(3), '-i', file, '-an', '-vf', `fps=${FPS},scale=${W}:${h}`, '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1'], { signal, windowsHide: true });
-  let bad = null, said = '';
-  child.on('error', (e) => { bad = e; }); child.stderr.on('data', (d) => { said = (said + d).slice(-300); });
+  const child = spawn(tools.ffmpeg, ['-hide_banner', '-v', 'info', '-nostats', '-nostdin', '-ss', a.toFixed(3), '-t', (b - a).toFixed(3), '-i', file, '-an', '-vf', `scale=${W}:${h}:flags=fast_bilinear,showinfo=checksum=0`, '-fps_mode', 'passthrough', '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1'], { signal, windowsHide: true });
+  let bad = null, said = '', wake = null;
+  const times = [];
+  child.on('error', (e) => { bad = e; wake?.(); });
+  child.stderr.on('data', (d) => {
+    said += d;
+    const lines = said.split('\n'); said = lines.pop();
+    for (const l of lines) { const m = /Parsed_showinfo.* pts_time:\s*(-?[\d.]+)/.exec(l); if (m) times.push(Number(m[1])); else if (/^\[.*error|^Error/i.test(l)) console.error('follow', l.slice(0, 300)); }
+    wake?.();
+  });
+  child.stderr.on('end', () => { times.over = true; wake?.(); });
   const size = W * h * 4;
-  let parts = [], have = 0;
+  let held = Buffer.alloc(size), have = 0, n = 0;
   try {
     for await (const d of child.stdout) {
-      parts.push(d); have += d.length;
-      if (have < size) continue;
-      let all = Buffer.concat(parts);
-      while (all.length >= size) { yield all.subarray(0, size); all = all.subarray(size); }
-      parts = [all]; have = all.length;
+      for (let at = 0; at < d.length;) {
+        const k = Math.min(size - have, d.length - at);
+        d.copy(held, have, at, at + k); have += k; at += k;
+        if (have < size) continue;
+        while (times.length <= n && !times.over && !bad) await new Promise((ok) => { wake = ok; });
+        yield { px: held, t: a + Math.max(0, times[n] ?? n / 30) }; n++;
+        held = Buffer.alloc(size); have = 0;
+      }
     }
   } finally { child.kill(); }
   if (bad) throw bad;
-  if (said) console.error('follow', said);
 }
 
 // How bright the picture is on a coarse grid, to tell movement and real cuts.
@@ -45,6 +55,11 @@ function moved(now, was) {
   return { d, much: sum / d.length, x: sum ? x / sum : 0.5, y: sum ? y / sum : 0.5, changed: d.filter((v) => v > 0.12).length / d.length };
 }
 
+// How different two frames are, pixel by pixel. A cut is a jump in this that wasn't there a frame before (as ffmpeg's scdet has it).
+function light(px, h) { const out = new Uint8Array((W / 4) * Math.ceil(h / 4)); for (let y = 0, n = 0; y < h; y += 4) for (let x = 0; x < W; x += 4) { const i = (y * W + x) * 4; out[n++] = (px[i] * 77 + px[i + 1] * 151 + px[i + 2] * 28) >> 8; } return out; }
+const apart = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length / 2.55; };
+const CUT = 8;
+
 async function look(file, spans, { width, height, onPercent, signal }) {
   const h = Math.max(2, Math.round((W * height) / width / 2) * 2), ses = session.fromPartition('follow');
   // Everything it needs is handed over; whatever it asks the network for is refused.
@@ -55,7 +70,7 @@ async function look(file, spans, { width, height, onPercent, signal }) {
   answer.catch(() => {});
   ipc.on('found', (_e, r) => waits.shift()?.(r));
   const ask = (msg) => Promise.race([answer, new Promise((ok) => { waits.push(ok); win.webContents.send('look', msg); })]).then((r) => { if (r.error) throw new Error(`Couldn't look for the person: ${r.error}`); return r; });
-  const total = spans.reduce((n, [a, b]) => n + b - a, 0) * FPS, out = [];
+  const total = spans.reduce((n, [a, b]) => n + b - a, 0) || 1, out = [];
   let done = 0;
   try {
     await win.loadFile(path.join(DIST, 'index.html'));
@@ -63,14 +78,21 @@ async function look(file, spans, { width, height, onPercent, signal }) {
     await ask({ wasm: await read('vision_wasm_internal.wasm'), face: await read('blaze_face_full_range.tflite'), person: await read('efficientdet_lite0.tflite') });
     for (const span of spans) {
       const list = [];
-      let was = null, i = 0;
-      for await (const px of frames(file, span, h, signal)) {
+      let was = null, before = null, jump = 0, seen = -1, lips = -1;
+      // How much the mouths moved since the last reading belongs to that reading.
+      const talked = (r) => r.lips?.forEach((v, i) => { const f = list.at(-1)?.faces[i]; if (f) { f.lips = (f.lips || 0) + v; f.looks = (f.looks || 0) + 1; } });
+      for await (const { px, t } of frames(file, span, h, signal)) {
         if (signal?.aborted) throw new Error('Stopped.');
-        const now = grid(px, h), m = was && moved(now, was), { faces, people } = await ask({ px, w: W, h });
-        const lively = (f) => { if (!m) return 0; let s = 0, n = 0; m.d.forEach((v, k) => { const x = ((k % GX) + 0.5) / GX, y = (Math.floor(k / GX) + 0.5) / GY; if (x > f.x - f.w && x < f.x + f.w * 2 && y > f.y && y < f.y + f.h * 2.5) { s += v; n++; } }); return n ? s / n : 0; };
-        list.push({ t: Math.round((span[0] + i / FPS) * 1000) / 1000, cut: !was || m.changed > 0.6, faces: faces.map((f) => ({ ...f, lively: lively(f) })), people, move: m ? { x: m.x, y: m.y, much: m.much } : null });
-        was = now; i++;
-        onPercent?.(Math.min(99, Math.round((100 * ++done) / total)));
+        const now = light(px, h), much = before ? apart(now, before) : 0, cut = !before || Math.min(much, Math.abs(much - jump)) > CUT;
+        before = now; jump = cut ? 0 : much;
+        if (!cut && t < seen + 1 / FPS - 0.004) { if (t >= lips + 1 / LIPS - 0.004) { lips = t; talked(await ask({ px, w: W, h, only: true })); } continue; }
+        const g = grid(px, h), m = was && moved(g, was), r = await ask({ px, w: W, h, cut });
+        if (!cut) talked(r);
+        const lively = (f) => { if (!m || cut) return 0; let s = 0, n = 0; m.d.forEach((v, k) => { const x = ((k % GX) + 0.5) / GX, y = (Math.floor(k / GX) + 0.5) / GY; if (x > f.x - f.w && x < f.x + f.w * 2 && y > f.y && y < f.y + f.h * 2.5) { s += v; n++; } }); return n ? s / n : 0; };
+        list.push({ t: Math.round(t * 1000) / 1000, cut, faces: r.faces.map((f) => ({ ...f, lively: lively(f) })), people: r.people, text: r.text, light: g.reduce((a, b) => a + b, 0) / g.length, move: m && !cut ? { x: m.x, y: m.y, much: m.much } : null });
+        was = g; seen = lips = t;
+        done = spans.slice(0, out.length).reduce((n, [a, b]) => n + b - a, 0) + t - span[0];
+        onPercent?.(Math.min(99, Math.round((100 * done) / total)));
       }
       // The last reading stands until the stretch ends.
       if (list.length && span[1] > list.at(-1).t + 0.01) list.push({ ...list.at(-1), t: span[1], cut: false });
@@ -80,19 +102,23 @@ async function look(file, spans, { width, height, onPercent, signal }) {
   } finally { if (!win.isDestroyed()) win.destroy(); }
 }
 
-// The camera's keys for these stretches of a file. skip: a box whose faces don't count (a facecam in the corner). view: the screen's width over its height. One at a time.
-function follow({ file, id, spans, width, height, pace, skip, view, onPercent, signal }) {
-  const work = async () => {
+// What is seen in these stretches, a few times a second and at every cut: one list for each. One at a time.
+function see({ file, id, spans, width, height, onPercent, signal }) {
+  return next(async () => {
     const name = (s) => `${id || file} ${s[0].toFixed(2)} ${s[1].toFixed(2)}`, fresh = spans.filter((s) => !known.has(name(s)));
     if (fresh.length) (await look(file, fresh, { width, height, onPercent, signal })).forEach((list, i) => known.set(name(fresh[i]), list));
+    const got = spans.map((s) => known.get(name(s)) || []);
     while (known.size > 300) known.delete(known.keys().next().value);
-    const hid = (b) => skip && b.x + b.w / 2 > skip.x && b.x + b.w / 2 < skip.x + skip.w && b.y + b.h / 2 > skip.y && b.y + b.h / 2 < skip.y + skip.h;
-    const seen = spans.flatMap((s) => known.get(name(s)) || []).map((s) => (skip ? { ...s, faces: s.faces.filter((b) => !hid(b)), people: s.people.filter((b) => !hid(b)) } : s));
-    return seen.length ? camera(seen, { aspect: width / height, view, pace }) : null;
-  };
-  const mine = line.then(work);
-  line = mine.catch(() => {});
-  return mine;
+    return got;
+  });
 }
+// The camera's keys for them. skip, talk, pace, both, close, whole, view: see camera() in follow-path.js.
+async function follow({ file, id, spans, width, height, onPercent, signal, ...how }) {
+  const seen = (await see({ file, id, spans, width, height, onPercent, signal })).flat();
+  return seen.length ? camera(seen, { aspect: width / height, ...how }) : null;
+}
+function next(work) { const mine = line.then(work); line = mine.catch(() => {}); return mine; }
+// Single frames at these seconds, to tell what kind of picture it is.
+const glance = ({ file, times, width, height }) => next(async () => (await look(file, times.map((t) => [t, t + 0.3]), { width, height })).flatMap((list) => list.slice(0, 1)));
 
-module.exports = { follow };
+module.exports = { follow, glance, see };

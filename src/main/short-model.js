@@ -9,6 +9,7 @@
 const { tidyKeys, viewAt } = require('./follow-path');
 const { FONTS, POP, beatsOf, captionLook, steps } = require('./caption-presets');
 const { tidyStamp, endSecs } = require('./brand');
+const { noTiny, together } = require('./cuts');
 const W = 1080, H = 1920;
 // The shapes a finished video can have. An edit without a shape is 9:16; everything here is worked out on its own canvas.
 const SHAPES = { '9:16': [W, H], '1:1': [1080, 1080], '16:9': [1920, 1080] };
@@ -47,12 +48,16 @@ function tidyLook(e = {}) {
     audio: { level: !!a.level, bleep: pick(a.bleep, ['off', 'mute', 'bleep'], 'off'), mask: !!a.mask },
   };
 }
+// captions.moves: [[seconds of the clip, y]], where the captions change place at a cut because no one place stays clear (framing.js).
+const tidyMoves = (list) => { const ok = (Array.isArray(list) ? list : []).filter((m) => Array.isArray(m) && m.every(Number.isFinite) && m.length === 2).slice(0, 200).map(([t, y]) => [t, clamp(y, 0.03, 0.97)]); return ok.length > 1 ? ok : null; };
 const MIN = 0.1; // seconds; shorter pieces are dropped
 function tidy(e = {}, duration) {
   const parts = (Array.isArray(e.parts) && e.parts.length ? e.parts : [{ a: 0, b: duration }])
     .map((p) => ({ a: num(p.a, 0, duration, 0), b: num(p.b, 0, duration, duration), zoom: num(p.zoom, 1, 3, 1), speed: num(p.speed, 0.25, 4, 1), ...(LAYOUTS[p.layout] ? { layout: p.layout } : {}) }))
     .filter((p) => p.b - p.a >= MIN);
-  return { ...tidyLook(e), title: String(e.title || '').slice(0, 200), cam: tidyCam(e.cam), ...(SHAPES[e.shape] && e.shape !== '9:16' ? { shape: e.shape } : {}), ...(tidyKeys(e.follow) ? { follow: tidyKeys(e.follow) } : {}), ...(tidyStamp(e.brand) ? { brand: tidyStamp(e.brand) } : {}), parts: parts.length ? parts : [{ a: 0, b: duration, zoom: 1, speed: 1 }] };
+  const look = tidyLook(e), moves = tidyMoves(e.captions?.moves);
+  if (moves) look.captions.moves = moves;
+  return { ...look, title: String(e.title || '').slice(0, 200), cam: tidyCam(e.cam), ...(SHAPES[e.shape] && e.shape !== '9:16' ? { shape: e.shape } : {}), ...(tidyKeys(e.follow) ? { follow: tidyKeys(e.follow) } : {}), ...(tidyStamp(e.brand) ? { brand: tidyStamp(e.brand) } : {}), parts: parts.length ? parts : [{ a: 0, b: duration, zoom: 1, speed: 1 }] };
 }
 const wordList = (t) => [...new Set(String(t || '').split(/[,\n]+/).map((w) => bare(w.trim()).toLowerCase()).filter(Boolean))];
 // The settings in prefs-vertical.js, as the look a new vertical starts with and the choices around it.
@@ -116,15 +121,19 @@ function boxes(e, part, sw, sh, t) {
   return { blur: false, items };
 }
 
+// fresh: a part that starts after a cut. on: one that the next goes straight on from.
 // `total` is the clip's own parts; an end card adds `tail` frames, `all` seconds in the end.
 // Output timing. Every part lasts a whole number of frames, so sound, picture and captions stay together over many cuts.
 function timing(e, fps) {
-  let frame = 0;
+  let frame = 0, last = null;
   const parts = e.parts.map((p, i) => {
-    const frames = Math.max(1, Math.round(((p.b - p.a) / p.speed) * fps));
-    const x = { ...p, i, frame, frames, at: frame / fps, len: frames / fps };
+    // Split for a zoom, not cut: it goes on exactly where the part before it stopped, or the sound would skip.
+    const on = !!last && together(e.parts[i - 1], p), a = on ? last.a + last.len * last.speed : p.a;
+    const frames = Math.max(1, Math.round(((p.b - a) / p.speed) * fps));
+    const x = { ...p, a, i, frame, frames, at: frame / fps, len: frames / fps };
+    if (on) last.on = true; else x.fresh = true;
     frame += frames;
-    return x;
+    return last = x;
   });
   const tail = Math.round(endSecs(e.brand) * fps);
   return { fps, parts, frames: frame, total: frame / fps, tail, all: (frame + tail) / fps };
@@ -151,7 +160,7 @@ function pages(e, words, tm) {
       const mid = x.t + x.d / 2;
       if (!x.w || mid < p.a || mid >= p.b) return;
       const from = Math.max(p.at, toOut(tm, p, x.t)), to = Math.min(p.at + p.len, toOut(tm, p, x.t + x.d)), prev = page?.words.at(-1);
-      if (!page || page.words.length >= per || from - prev.to > 0.7 || /[.!?…]["')]?$/.test(words[prev.i].w)) { page = { from, words: [], first: i }; out.push(page); }
+      if (!page || page.words.length >= per || from - prev.to > 0.7 || /[.!?…]["')]?$/.test(words[prev.i].w)) { page = { from, words: [], first: i }; const m = e.captions.moves?.findLast(([t]) => t <= mid); if (m) page.y = m[1]; out.push(page); }
       page.words.push({ i, from, to, text: e.audio.mask && bleeped(x) ? mask(x.w) : x.w, ...(x.key === undefined ? {} : { key: x.key }) });
       page.last = i;
     });
@@ -216,8 +225,18 @@ function retype(words, first, last, text) {
   return [...words.slice(0, first), ...next, ...words.slice(last + 1)];
 }
 
-// Cuts the stretches where nobody talks for longer than `gap`, leaving a little air around the words.
-function tighten(parts, words, gap = 0.6, air = 0.15) {
+// Cuts the stretches where nobody talks for longer than `gap`, leaving a little air around the words. quiet: where nothing at all is
+// heard (cuts.js quietRuns). With it only those go, so a laugh, an alert, music or the game stays. A part with `pauses` keeps them all.
+function tighten(parts, words, gap = 0.6, air = 0.15, quiet = null) {
+  if (quiet) {
+    const holes = stillness(words, quiet, gap, air);
+    return noTiny(parts.flatMap((p) => {
+      if (p.pauses) return [p];
+      let left = [[p.a, p.b]];
+      for (const [x, y] of holes) left = left.flatMap(([a, b]) => (y <= a || x >= b ? [[a, b]] : [[a, x], [y, b]].filter(([m, n]) => n - m >= MIN)));
+      return left.map(([a, b]) => ({ ...p, a, b }));
+    }), (x, y) => holes.some(([a, b]) => Math.abs(a - x.b) < 0.002 && Math.abs(b - y.a) < 0.002));
+  }
   return parts.flatMap((p) => {
     const inside = words.filter((x) => x.w && x.t < p.b && x.t + x.d > p.a);
     if (!inside.length) return [p];
@@ -231,9 +250,17 @@ function tighten(parts, words, gap = 0.6, air = 0.15) {
     return out.filter((x) => x.b - x.a >= MIN);
   });
 }
+// The quiet stretches longer than `gap` that can go, with a breath left at both ends and every word whole, also a whispered one.
+function stillness(words, quiet, gap, air = 0.15) {
+  return quiet.flatMap(([a, b]) => {
+    let left = [[a, b]];
+    for (const w of words) if (w.w && w.t < b && w.t + Math.min(w.d, 0.25) > a) left = left.flatMap(([p, q]) => { const s = w.t - 0.02, e = w.t + Math.min(w.d, 0.25); return e <= p || s >= q ? [[p, q]] : [[p, s], [e, q]]; });
+    return left.filter(([p, q]) => q - p >= gap).map(([p, q]) => [p + air, q - Math.min(air, 0.1)]);
+  }).filter(([a, b]) => b - a >= 0.2);
+}
 function split(parts, t) {
   const i = parts.findIndex((p) => t > p.a + MIN && t < p.b - MIN);
   return i < 0 ? parts : [...parts.slice(0, i), { ...parts[i], b: t }, { ...parts[i], a: t }, ...parts.slice(i + 1)];
 }
 
-module.exports = { W, H, SHAPES, dims, LAYOUTS, NEEDS_CAM, LOOK, prefsOf, setSwears, MIN, POP, tidy, tidyCam, tidyLook, lookOf, boxes, placed, layoutOf, timing, partAtOut, toSource, toOut, bleeped, isSwear, mask, pages, clipPages, framed, state, overlayRuns, retype, tighten, split };
+module.exports = { W, H, SHAPES, dims, LAYOUTS, NEEDS_CAM, LOOK, prefsOf, setSwears, MIN, POP, tidy, tidyCam, tidyLook, lookOf, boxes, placed, layoutOf, timing, partAtOut, toSource, toOut, bleeped, isSwear, mask, pages, clipPages, framed, state, overlayRuns, retype, tighten, stillness, split };

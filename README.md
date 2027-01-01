@@ -35,13 +35,13 @@ The app looks for new versions by itself. **Windows:** click **Restart to update
 - Live player for Twitch and Kick with rewind: clip something that already happened.
 - One key to clip, a trimmer when you want to be exact.
 - A clip library sorted by streamer, stream and game, with search that covers what chat said.
-- Past streams and downloads, whole or just a part.
-- A moment finder that points you to the good bits.
+- Past streams and downloads, whole or just a part. YouTube videos and Shorts work by link too.
+- A moment finder that points you to the good bits, for the streamers you turn it on for.
 - A full video editor: timeline, captions, effects, transitions, stickers, sounds and music.
 - An assistant in the editor. Say what you want changed and it does it.
-- Auto Clipper: give it a long video and get finished clips back.
+- Auto Clipper: give it a long video and get finished clips back. It follows whoever is talking, puts the captions where they fit, and can copy the style of clips you like.
 
-The assistant and Auto Clipper use your own Claude or ChatGPT plan. Settings walks you through connecting it, which takes one extra install. Everything else works without a plan. Captions download a speech model of about 500 MB the first time.
+The assistant and Auto Clipper use your own Claude or ChatGPT plan. For Claude, one button in Settings installs what it needs and signs you in. Everything else works without a plan. The editor's assistant can use any file on your computer unless you limit it in Settings. Captions download a speech model of about 500 MB the first time, and Auto Clipper a sound model of about 30 MB.
 
 Windows is new and less tested than Mac. If something breaks, [open an issue](https://github.com/ImCamel01/harvest/issues).
 

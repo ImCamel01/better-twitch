@@ -28,7 +28,7 @@ module.exports = [
   { id: 'hookHeight', section, name: 'Where the hook sits', type: 'number', default: 20, min: 5, max: 95, unit: '% down the screen', advanced: true, words: 'position title' },
 
   { id: 'cutSilence', section, name: 'Cut out silence on every new vertical clip', type: 'switch', default: false, help: 'Undo in the editor brings it back.', words: 'gaps dead air jump cut' },
-  { id: 'silenceGap', section, name: 'Counts as silence after', type: 'number', default: 0.6, min: 0.2, max: 3, step: 0.1, unit: 'seconds', help: 'How long nobody talks before it gets cut.', advanced: true, words: 'gaps dead air' },
+  { id: 'silenceGap', section, name: 'Counts as silence after', type: 'number', default: 0.6, min: 0.2, max: 3, step: 0.1, unit: 'seconds', help: 'How long it is quiet before it gets cut.', advanced: true, words: 'gaps dead air' },
   { id: 'swearing', section, name: 'Swearing', type: 'choice', default: 'off', options: [['off', 'Leave it'], ['mute', 'Mute it'], ['bleep', 'Bleep it']], words: 'censor curse' },
   { id: 'swearStars', section, name: 'Star out swearing in captions', type: 'switch', default: false, words: 'censor curse' },
   { id: 'bleepWords', section, name: 'Also treat as swearing', type: 'text', default: '', max: 4000, help: 'Your own words, separated by commas.', advanced: true, words: 'censor bleep' },

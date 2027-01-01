@@ -131,7 +131,7 @@ function Detail({ wide, setWide, id, ids, all, moments, onGo, onClose, onStatus,
       </div>
       <aside>
         <input className="title" value={title} aria-label="Clip name" onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && title !== c.title && set({ title })} />
-        <p className="dim">{c.channel}{c.stream_title && `, ${c.stream_title}`}<br />{date(c.stream_at || c.created_at)}{c.game && `, ${c.game}`}<br /><span className="num">{time(c.duration)}, {c.width}x{c.height}, {size(c.size)}</span></p>
+        <p className="dim">{c.channel}{c.stream_title && `, ${c.stream_title}`}{c.clipped_by && <><br />Clipped by {c.clipped_by}</>}<br />{date(c.stream_at || c.created_at)}{c.game && `, ${c.game}`}<br /><span className="num">{time(c.duration)}, {c.width}x{c.height}, {size(c.size)}</span></p>
         <Place file={c.file} />
         {c.gone && <p className="own gone" role="alert">{c.gone}</p>}
         {isOwn(c) && !c.gone && <p className="dim">Your own file. The app uses it where it is and never changes or deletes it.</p>}
@@ -320,12 +320,12 @@ export function Library({ clip: openId }) {
   const only = (k, v) => setF((x) => ({ ...x, [k]: x[k] === v ? NONE[k] : v }));
   const clear = () => { setQ(''); setF(NONE); };
   const filtered = !!q.trim() || Object.values(f).some(Boolean);
-  const label = [f.site && { kick: 'Kick', own: 'My computer', twitch: 'Twitch' }[f.site], f.login && n.login.find((x) => x.k === f.login)?.label, f.status && STATUS[f.status], f.game, f.tag && `#${f.tag}`, f.collection && facets?.collections.find((c) => c.id === f.collection)?.name, f.rating && `${f.rating}+ stars`, f.repeats && 'Repeat moments', q.trim()].filter(Boolean).join(', ');
+  const label = [f.site && { kick: 'Kick', youtube: 'YouTube', own: 'My computer', twitch: 'Twitch' }[f.site], f.login && n.login.find((x) => x.k === f.login)?.label, f.status && STATUS[f.status], f.game, f.tag && `#${f.tag}`, f.collection && facets?.collections.find((c) => c.id === f.collection)?.name, f.rating && `${f.rating}+ stars`, f.repeats && 'Repeat moments', q.trim()].filter(Boolean).join(', ');
   const Section = (title, key, rows, limit, extra) => rows.length > 0 && <><h6>{title}</h6>{rows.filter((x, i) => more[key] || i < limit || f[key] === x.k).map((x) => <Facet key={x.k} on={f[key] === x.k} n={x.n} onClick={() => only(key, x.k)} {...extra?.(x)}>{key === 'tag' ? `#${x.label}` : x.label}</Facet>)}
     {rows.length > limit && <button className="plain dim small" onClick={() => setMore((m) => ({ ...m, [key]: !m[key] }))}>{more[key] ? 'Show fewer' : `Show all ${rows.length}`}</button>}</>;
 
   // The stream itself where these were cut from it, or else the streamer's past streams.
-  const streamOf = (g) => { const v = g.clips.find((c) => c.source === 'vod' && c.source_ref); return v ? ['Open stream', { view: 'vod', id: v.source_ref, at: 0 }] : g.first.login ? ['Past streams', { view: 'channel', login: g.first.login }] : null; };
+  const streamOf = (g) => { const v = g.clips.find((c) => c.source === 'vod' && c.source_ref); return v ? ['Open stream', { view: 'vod', id: v.source_ref, at: 0 }] : g.first.login && siteOf(g.first) !== 'youtube' ? ['Past streams', { view: 'channel', login: g.first.login }] : null; };
   let left = room;
   return (
     <div className={`library ${openId && !wide ? 'with-side' : ''}`} ref={box} onMouseMove={(e) => { if (dragging && !e.buttons) dragging = null; }}>
@@ -350,7 +350,7 @@ export function Library({ clip: openId }) {
         <div className="pipe" role="group" aria-label="Status"><Facet on={!filtered} n={n.total} onClick={clear}>All clips</Facet>
           {Object.entries(STATUS).map(([k, l]) => <Facet key={k} status={k} on={f.status === k} n={n.status[k] || 0} onClick={() => only('status', k)} onDropClips={(ids) => setStatus(ids, k)}>{l}</Facet>)}
           {n.repeats > 0 && <Facet on={f.repeats} n={n.repeats} onClick={() => only('repeats', true)}>Repeat moments</Facet>}
-          <span className="grow" />{(all || []).some((c) => siteOf(c) !== 'twitch') && <div className="seg sites" role="group" aria-label="Where clips are from">{[[null, 'All'], ['twitch', 'Twitch'], ['kick', 'Kick'], ['own', 'My computer']].filter(([k]) => !k || f.site === k || (all || []).some((c) => siteOf(c) === k)).map(([k, l]) => <button key={l} aria-pressed={f.site === k} onClick={() => setF((x) => ({ ...x, site: k, login: null, game: null, tag: null }))}>{l}</button>)}</div>}</div>
+          <span className="grow" />{(all || []).some((c) => siteOf(c) !== 'twitch') && <div className="seg sites" role="group" aria-label="Where clips are from">{[[null, 'All'], ['twitch', 'Twitch'], ['kick', 'Kick'], ['youtube', 'YouTube'], ['own', 'My computer']].filter(([k]) => !k || f.site === k || (all || []).some((c) => siteOf(c) === k)).map(([k, l]) => <button key={l} aria-pressed={f.site === k} onClick={() => setF((x) => ({ ...x, site: k, login: null, game: null, tag: null }))}>{l}</button>)}</div>}</div>
         {filtered && all && <div className="found">{naming ? <input autoFocus defaultValue={label} aria-label="Name this search" onFocus={(e) => e.target.select()} onBlur={() => setNaming(false)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target.value.trim()) { pref({ saved: [...prefs.saved, { name: e.target.value.trim(), f, q, group: prefs.group, sort: prefs.sort }] }); setNaming(false); } }} />
             : <><span>{some(clips.length, 'clip')} <span className="dim">{label}</span></span><button className="ghost" onClick={() => setNaming(true)}>Save search</button><button className="ghost" onClick={clear}>Clear</button></>}</div>}
         {all && !clips.length && (f.status === 'inbox' && !q.trim() && all.length ? <Emptyish title="Inbox is empty" action={<button onClick={clear}>Show all clips</button>}>Every clip here has been looked at.</Emptyish>

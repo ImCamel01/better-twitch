@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const { STATUSES, statusId, parseQuery, matches, chatReason, platformOf, squeeze, curveOf } = require('./library-query');
 
 const FIELDS = ['title', 'file', 'login', 'channel', 'stream_key', 'stream_title', 'stream_at', 'game', 'source', 'source_ref',
-  'start_ms', 'duration', 'width', 'height', 'fps', 'size', 'created_at', 'rating', 'status', 'notes', 'link', 'heat', 'chat', 'chat_text', 'exports', 'hook', 'clipper', 'posts', 'curve'];
+  'start_ms', 'duration', 'width', 'height', 'fps', 'size', 'created_at', 'rating', 'status', 'notes', 'link', 'heat', 'chat', 'chat_text', 'exports', 'hook', 'clipper', 'posts', 'curve', 'clipped_by'];
 // Lists leave the chat out; it is most of the bytes.
 const LISTED = FIELDS.filter((f) => !['chat', 'chat_text'].includes(f));
 
@@ -28,6 +28,8 @@ class Library {
   }
 
   migrate() {
+    // Who made a clip on Twitch or Kick. `clipper` is someone on your own team.
+    if (!this.db.prepare('PRAGMA table_info(clips)').all().some((c) => c.name === 'clipped_by')) this.db.exec("ALTER TABLE clips ADD COLUMN clipped_by TEXT DEFAULT ''");
     if (this.db.prepare('PRAGMA user_version').get().user_version >= 1) return;
     this.all(() => {
       const have = new Set(this.db.prepare('PRAGMA table_info(clips)').all().map((c) => c.name));

@@ -7,6 +7,7 @@
 // It never moves on to the other AI by itself: what is picked in Settings is what is used, or it says why not.
 const path = require('path');
 const claude = require('./auto-claude');
+const { ClaudeSetup } = require('./claude-setup');
 const prefs = require('./prefs');
 const { Gpt } = require('./ai-gpt');
 const { GptAgent } = require('./gpt-agent');
@@ -16,14 +17,14 @@ const NAMES = { claude: 'Claude', gpt: 'GPT' };
 // The settings that pick the AI and its model, for each place that uses one.
 const USES = { auto: { ai: 'aiAuto', claude: 'autoModel', gpt: 'gptAutoModel' }, chat: { ai: 'aiChat', claude: 'editorChatModel', gpt: 'gptChatModel' } };
 
-// Claude signs in and out in Claude Code itself, never here.
-function claudeOf(settings, { ask = claude.ask, status = claude.status } = {}) {
-  const there = () => { throw new AiError('Claude is connected and disconnected in Claude Code, not in this app.', 'connect'); };
+// Claude signs in and out in Claude Code itself. setup (claude-setup.js) installs it and starts that sign-in.
+function claudeOf(settings, { ask = claude.ask, status = claude.status, setup } = {}) {
+  const there = () => { throw new AiError('Claude is disconnected in Claude Code, not in this app.', 'connect'); };
   return {
     id: 'claude',
-    status: async () => { const s = await status(settings.autoClaudePath); return { id: 'claude', ...s, ready: !!(s.found && s.signedIn) }; },
+    status: setup ? () => setup.status() : async () => { const s = await status(settings.autoClaudePath); return { id: 'claude', ...s, ready: !!(s.found && s.signedIn) }; },
     models: async () => prefs.byId.get('autoModel').options.map(([id, name]) => ({ id, name })),
-    connect: there, cancel: () => {}, disconnect: there,
+    connect: async (o) => (setup ? setup.connect(o) : there()), cancel: () => setup?.cancel(), disconnect: there,
     run: ({ onProgress, ...q }) => { onProgress?.({ state: 'thinking' }); return ask({ override: settings.autoClaudePath, ...q }); },
   };
 }
@@ -50,12 +51,18 @@ function agentFor(core) {
   return new GptAgent({ dir: path.join(core.dataDir, 'gpt-agent'), account: core.gpt.account, model: () => core.settings.gptChatModel, ...(fake ? { api: `${fake}/v1` } : {}), changed: (s) => core.send('ai-agent', s) });
 }
 
+// BT_CLAUDE_INSTALL points a test at a stand-in for the installer.
+function setupFor(core, open) {
+  const fake = process.env.BT_CLAUDE_INSTALL;
+  return new ClaudeSetup({ dir: core.dataDir, chosen: () => core.settings.autoClaudePath, open, changed: (s) => core.send('ai', s), ...(fake ? { command: () => [fake, []] } : {}) });
+}
+
 function aiApi(core) {
-  const gpt = () => { if (!core.gpt) throw new Error("GPT doesn't work here."); return core.gpt; }, one = (id) => (id === 'gpt' ? gpt() : claudeOf(core.settings));
+  const gpt = () => { if (!core.gpt) throw new Error("GPT doesn't work here."); return core.gpt; }, one = (id) => (id === 'gpt' ? gpt() : claudeOf(core.settings, { setup: core.claudeSetup }));
   return {
     aiStatus: (id) => one(id).status(),
     aiModels: (id) => one(id).models(),
-    aiConnect: async (id, o) => { await one(id).connect({ other: !!o?.other }); return one(id).status(); },
+    aiConnect: async (id, o) => { await one(id).connect({ other: !!o?.other, inWindow: !!o?.inWindow }); return one(id).status(); },
     aiCancel: (id) => one(id).cancel(),
     aiDisconnect: async (id) => { await one(id).disconnect(); return one(id).status(); },
     aiWelcomed: () => gpt().welcomed(),
@@ -66,4 +73,4 @@ function aiApi(core) {
   };
 }
 
-module.exports = { NAMES, USES, using, gptFor, agentFor, aiApi };
+module.exports = { NAMES, USES, using, gptFor, agentFor, setupFor, aiApi };

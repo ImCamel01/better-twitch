@@ -19,6 +19,9 @@ class VodFinder {
 
   get length() { return this.v.duration * 1000; }
   close() { this.closed = true; }
+  // On when Moment finder is on for this streamer, or was asked to look through just this stream. Off, chat is still read for the timeline.
+  get on() { return !!this.asked1 || this.tracker.finding(this.v.meta.login); }
+  turnOn() { this.asked1 = true; this.touch(); }
   touch() { this.asked = Date.now(); }
   // Waits while nobody is looking. False once closed.
   async awake() { while (!this.closed && Date.now() - this.asked > IDLE) await sleep(1000); return !this.closed; }
@@ -30,8 +33,10 @@ class VodFinder {
       ...(this.v.meta.site === 'kick' ? [] : [tw.muted(id).then((l) => { this.muted = l; }).catch(() => {})]),
     ]);
     const sound = this.listen().catch(() => {});
-    while (await this.awake() && !chat.done && !chat.none) { chat.heat(); this.early(); await sleep(2000); }
+    while (await this.awake() && !chat.done && !chat.none) { chat.heat(); if (this.on) this.early(); await sleep(2000); }
     await extras;
+    while (!this.on && await this.awake()) { this.idle = true; await sleep(500); }
+    this.idle = false;
     // The best guesses are read properly, best first. Sound can still be loading for later ones, so they're judged once more at the end.
     const most = Math.min(60, Math.max(8, Math.ceil(this.length / 3600e3 * 14)));
     for (let n = 0; n < most && await this.awake(); n++) {
@@ -157,7 +162,7 @@ class VodFinder {
     }));
   }
 
-  result() { this.touch(); return { moments: this.moments, done: this.done, progress: this.done ? 1 : 0.5 * (this.v.chat.none || this.v.chat.done ? 1 : Math.min(0.95, this.v.chat.scanned / 300)) + 0.5 * (this.progress || 0) }; }
+  result() { this.touch(); if (!this.on) return { off: true, moments: [], done: false, progress: 0 }; return { moments: this.moments, done: this.done, progress: this.done ? 1 : 0.5 * (this.v.chat.none || this.v.chat.done ? 1 : Math.min(0.95, this.v.chat.scanned / 300)) + 0.5 * (this.progress || 0) }; }
 
   activity() {
     this.touch();
@@ -181,8 +186,8 @@ class VodFinder {
     }
     const r = this.rows, base = { start: 0, step: STEP, read: r.read }, series = (k) => ({ ...base, counts: r[k], top: Math.max(1, ...r[k]) }), any = (k) => (r[k].some(Boolean) ? row(k, series(k)) : null), has = !chat.none || r.read.some(Boolean);
     const started = v.meta.startedAt, seen = started ? this.tracker.finds.viewers(v.meta.login, started - 60000, started + to).map((x) => ({ ...x, at: x.at - started })) : [], top = Math.max(1, ...this.made.map((c) => c.views));
-    return { from: 0, to, done: this.done, rows: inOrder([
-      has || this.moments.length ? row('spikes', { ...series('spikes'), top: 100, line: LEVELS[this.core.settings.momentLevel] || LEVELS.normal, items: ranked(this.moments) }) : null,
+    return { from: 0, to, done: this.done || (!!this.idle && !this.on), rows: inOrder([
+      has || this.moments.length ? row('spikes', { ...series('spikes'), top: 100, line: LEVELS[this.core.settings.momentLevel] || LEVELS.normal, items: ranked(this.on ? this.moments : []) }) : null,
       this.made.length ? row('clips', { items: this.made.map((c) => ({ at: c.at, label: `${c.title || 'Clip'}, ${c.views} views${c.by ? `, by ${c.by}` : ''}`, size: Math.max(0.15, Math.sqrt(c.views / top)), url: c.url })) }) : null,
       has ? row('messages', series('messages')) : null, has ? row('chatters', series('chatters')) : null, any('funny'), any('hype'), any('shock'),
       loudRow(this.levels, 0, to), viewerRow(seen, 0, to),
