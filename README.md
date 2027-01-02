@@ -38,18 +38,26 @@ The app looks for new versions by itself. **Windows:** click **Restart to update
 - Past streams and downloads, whole or just a part. YouTube videos and Shorts work by link too.
 - A moment finder that points you to the good bits, for the streamers you turn it on for.
 - A full video editor: timeline, captions, effects, transitions, stickers, sounds and music.
+- Motion graphics: describe an intro, a counter or a title and the assistant makes it, even in an empty project.
+- AI enhance for soft clips, slower and better or faster, plus a 4K look filter. Your original file is never changed.
+- Captions in many languages, with a color for each person talking if you want it.
+- Turn the game down under the voices.
 - An assistant in the editor. Say what you want changed and it does it.
 - Auto Clipper: give it a long video and get finished clips back. It follows whoever is talking, puts the captions where they fit, and can copy the style of clips you like.
 
-The assistant and Auto Clipper use your own Claude or ChatGPT plan. For Claude, one button in Settings installs what it needs and signs you in. Everything else works without a plan. The editor's assistant can use any file on your computer unless you limit it in Settings. Captions download a speech model of about 500 MB the first time, and Auto Clipper a sound model of about 30 MB.
+The assistant and Auto Clipper use your own Claude or ChatGPT plan. For Claude, one button in Settings installs what it needs and signs you in. Everything else works without a plan. The editor's assistant can use any file on your computer unless you limit it in Settings. Captions download a speech model of about 500 MB the first time, Auto Clipper a sound model of about 30 MB, and motion graphics a tool of about 32 MB.
 
-Windows is new and less tested than Mac. If something breaks, [open an issue](https://github.com/ImCamel01/harvest/issues).
+Windows is less tested than Mac. Exporting on a graphics card and AI enhance have not been tried on a real Windows PC yet. If the card fails, the processor makes the video instead, and you can turn the card off in Settings. If something breaks, [open an issue](https://github.com/ImCamel01/harvest/issues).
 
 ## More screenshots
 
 **The editor**
 
 ![A vertical clip open in the editor](docs/editor.png)
+
+**AI enhance, with a before and after**
+
+![Choosing between Better and Faster, with a preview](docs/ai-enhance.png)
 
 **Your projects**
 
