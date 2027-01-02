@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { composes } from 'openfilm/kernel/compose';
 import { metalExecutable } from 'openfilm/kernel/macos-metal';
 import { encodeDrawn } from './draw-encode.mjs';
-import { drawListFault } from './draw-list.mjs';
+import { MOST_STILLS, drawListFault } from './draw-list.mjs';
 import { srcHref } from './film-doc.mjs';
 import { fileOf, kill } from './shared.mjs';
 import { framesIn } from './direct.mjs';
@@ -14,6 +14,7 @@ import { metalDeliverySettings, tryMetalDelivery } from './metal-delivery.mjs';
 import { pageStream } from './metal-live.mjs';
 import { metalBehind, metalLook } from './metal-look.mjs';
 import { ffmpegRate } from './rate.mjs';
+import { frameAt } from './see-through.mjs';
 
 const number = /^(-?(?:\d*\.)?\d+)(px|%)$/;
 /** @param {string} value @param {number} size */
@@ -132,7 +133,8 @@ export const colorKey = (file, luts = []) => [file, ...luts].join('\0');
 /** @param {import('./metal-layers.mjs').MetalLayer[][]} layers @param {string} root @param {string} entry
  * @param {Set<string>} plain @param {number} fps @param {number} [scale]
  * @param {{ size: {w:number,h:number}, heic?: Map<string, string>, colors?: import('./metal-timeline.mjs').Colors, inks?: Map<string, string>,
- *   late?: Map<string, number>, overs?: Map<string, { table: string, crisp: { reach: number, gain: number } | null }>, ground?: import('./metal-layers.mjs').Ground }} [looks] The delivery's size, for a
+ *   late?: Map<string, number>, overs?: Map<string, { table: string, crisp: { reach: number, gain: number } | null }>, ground?: import('./metal-layers.mjs').Ground,
+ *   veils?: Map<string, { of: import('./see-through.mjs').SeeThrough, picture: (frame: number) => string }> }} [looks] The delivery's size, for a
  *   compositor that draws looks, the picture read for each HEIC, how each clip's numbers become colors, the color of each
  *   flat page, by its clip, what each filter over the others does, when a movie's first picture comes, and what the stage is under them all. */
 export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
@@ -202,12 +204,14 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
         const alone = { opacity: 1, blend: 'normal' };
         layer = layer.look ? { ...layer, look: { ...layer.look, ...alone } } : { ...layer, ...alone };
       }
+      const veil = layer.look && looks?.veils?.get(file);
+      if (layer.look && veil) layer = { ...layer, look: { ...layer.look, still: true } };
       const values = layer.look && looks ? metalLook(layer.look, scale, [looks.size.w, looks.size.h]) : null;
       if (layer.look && !values && !back) continue; // nothing of it to be seen
       const shows = { ...(values ? { look: look(values) } : {}), ...(back ? { behind: { ...back, look: look(back.look) } } : {}) };
       if (layer.look?.still) {
-        if (!PHOTO.test(file)) throw new Error('unsupported photo');
-        const shown = looks?.heic?.get(file) ?? file;
+        if (!veil && !PHOTO.test(file)) throw new Error('unsupported photo');
+        const shown = veil ? veil.picture(frameAt(veil.of, layer.time)) : looks?.heic?.get(file) ?? file;
         const still = stills.findIndex(s => s.file === shown);
         current.push({ still: still < 0 ? stills.push({ file: shown, size: layer.look.natural }) - 1 : still, ...shows });
         continue;
@@ -231,7 +235,7 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
     previous = reading;
     return current;
   });
-  if (movies.length > 128 || stills.length > 256 || grades.length > 64) return null;
+  if (movies.length > 128 || stills.length > MOST_STILLS || grades.length > 64) return null;
   return { movies, frames, ...(looks && scale !== 1 ? { raster: scale } : {}), ...(table.length ? { looks: table } : {}), ...(stills.length ? { stills } : {}),
     ...(grades.length ? { grades } : {}) };
 }

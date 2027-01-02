@@ -2,7 +2,7 @@
 // The export clock is global. Only a bounded window of animation samples,
 // overlay pixels and source readers exists at once, independent of film length.
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { composes } from 'openfilm/kernel/compose';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
@@ -18,9 +18,10 @@ import { PHOTO, colorKey, drawable, metalPlan } from './metal.mjs';
 import { EMPTY_PAGE_FRAME, STILL_TITLE, needsStage } from './metal-pages.mjs';
 import { CHUNK_SECONDS, chunkFrames } from './render-resume.mjs';
 import { watchPagePlanning } from './host.mjs';
+import { pictureFolder, seeThrough, unpack } from './see-through.mjs';
 
-/** @typedef {import('./metal-layers.mjs').MetalWindow & { file?:string }} Clip
- * @typedef {{a:number,b:number,mode:'browser'|'metal'|'motion', files:Set<string>, pages:boolean}} Window
+/** @typedef {import('./metal-layers.mjs').MetalWindow & { file?:string, veil?:boolean }} Clip `veil`: a see-through video, drawn from its frames as pictures
+ * @typedef {{a:number,b:number,mode:'browser'|'metal'|'motion', files:Set<string>, pages:boolean, under?:boolean}} Window `under`: its pages lie under the see-through videos
  * @typedef {{probe: import('./shared.mjs').OpenFilm, size: {w:number,h:number}, scale:number,
  * first:number, last:number, fps:number, end:number, plain:Set<string>, renderer?:string, signal?:AbortSignal, live?:boolean,
  * windowsIndex?:ReturnType<typeof import('./windows-pictures.mjs').createWindowsIndex>}} Context */
@@ -119,7 +120,7 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0, videos = 3, l
   /** @type {Window[]} */
   const chunks = [];
   const second = Math.max(1, Math.round(fps));
-  /** @type {{start:number,end:number,mode:Window['mode'],files:string[],pages:boolean}[]} */
+  /** @type {{start:number,end:number,mode:Window['mode'],files:string[],pages:boolean,under?:boolean}[]} */
   const intervals = [];
   let browserFrames = 0, movingFrames = 0;
   for (let i = 0; i + 1 < ticks.length; i++) {
@@ -129,7 +130,11 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0, videos = 3, l
     for (const c of event.add) active.add(c);
     const layers = [...active], video = layers.filter(c => c.kind === 'video'), pages = layers.filter(c => c.kind === 'page' || c.kind === 'captions');
     const pictures = layers.filter(c => c.kind === 'video' || c.kind === 'still' || c.kind === 'flat');
-    const behind = pages.some(p => pictures.some(v => p.track >= v.track));
+    const veils = pictures.filter(c => c.veil), below = pages.filter(p => veils.some(v => p.track >= v.track));
+    // Every page is drawn into one picture: it lies under the see-through videos, or over them.
+    const under = veils.length && pages.length ? !!below.length : undefined;
+    const behind = pages.some(p => pictures.some(v => !v.veil && p.track >= v.track))
+      || under && (live || below.length < pages.length || veils.some(v => pages.some(p => p.track < v.track)) || layers.some(c => c.kind === 'over'));
     const moving = pages.some(p => p.moving);
     // A filter over some of the pages and under others has no place before or after them all.
     const between = layers.some(c => c.kind === 'over' && pages.some(p => p.track > c.track) && pages.some(p => p.track <= c.track));
@@ -137,14 +142,14 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0, videos = 3, l
     const mode = browser ? 'browser' : moving ? 'motion' : 'metal';
     if (browser) browserFrames += end - start;
     else if (moving) movingFrames += end - start;
-    intervals.push({ start, end, mode, files: video.flatMap(c => c.file ? [c.file] : []), pages: !!pages.length });
+    intervals.push({ start, end, mode, files: video.flatMap(c => c.file ? [c.file] : []), pages: !!pages.length, ...(under === undefined ? {} : { under }) });
   }
   // A single native cut can sit inside thousands of browser shots. Size the browser jobs as in a regular
   // render to avoid restarting both encoders and capturing two warm-up frames every two seconds. Keep
   // short effects parallel even in a long film made mostly of footage.
   const browserMax = Math.min(600, chunkFrames(browserFrames, fps, 2));
   let cuts = 0;
-  for (const { start, end, mode, files, pages } of intervals) {
+  for (const { start, end, mode, files, pages, under } of intervals) {
     // Dynamic pages need a PNG per changed frame. A fixed drawing costs the
     // same whether it covers one or hundreds of frames.
     // A WebGPU job pays for a decoder and an encoder at each cut. Batch
@@ -157,7 +162,7 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0, videos = 3, l
       let c = chunks.at(-1);
       // Then pages that move and pages that stand are one kind of work, too.
       const joins = c && (c.mode === mode || live && c.mode !== 'browser' && mode !== 'browser');
-      if (!c || !joins || a - c.a >= max || cuts >= 40) {
+      if (!c || !joins || a - c.a >= max || cuts >= 40 || mode !== 'browser' && under !== undefined && c.under !== undefined && c.under !== under) {
         c = { a, b: a, mode, files: new Set(), pages: false };
         chunks.push(c);
         cuts = 0;
@@ -165,6 +170,7 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0, videos = 3, l
       c.b = Math.min(end, c.a + max);
       for (const file of files) c.files.add(file);
       c.pages ||= pages;
+      if (mode !== 'browser') c.under ??= under;
       cuts++;
       a = c.b;
     }
@@ -282,7 +288,12 @@ export async function planMetal(context, whole = false, cuda = false) {
     const name = CODED[learned.matrix] && await learnedLook(probe.browser, learned, '', { renderer: context.renderer });
     return name ? { matrix: CODED[learned.matrix], tables: [join(looksDir(), name)] } : null;
   };
+  /** @type {Map<string, import('./see-through.mjs').SeeThrough>} */
+  const veils = new Map();
   const color = async (/** @type {string} */ file, /** @type {Clip[]} */ list) => {
+    const veil = !portable && await seeThrough(file, signal);
+    if (veil) veils.set(file, veil);
+    if (veil) { for (const c of list) if (c.luts) c.blocked = true; else c.veil = true; return; }
     const read = opens?.has(file) ? await (portable ? composeFootage : metalFootage)(file, signal) : null, begins = Math.round(Number(read?.stream.start_time) * 1e6);
     // Only a Mac's page keeps what is under such footage until then: any other shows its first picture from the start.
     if (begins > 0 && process.platform === 'darwin') late.set(file, begins);
@@ -313,8 +324,9 @@ export async function planMetal(context, whole = false, cuda = false) {
         const stage = looks && behavior === 'moving' && needsStage(await readFile(file, { encoding: 'utf8', signal }).catch(() => ''), context.live);
         signal?.throwIfAborted();
         for (const c of list) {
-          // Authored scripts can edit a sibling caption layer. Keep those intervals on the stage, but where the pages are watched.
-          if (behavior === 'browser' || stage || ((whole || hasCaptions && !context.live) && behavior === 'moving')) c.blocked = true;
+          // Authored scripts can edit a sibling caption layer. On a Mac only one that says it reaches out is kept on the
+          // stage (`stage`, and `inspect` again in the open page): a sticker beside subtitles is drawn apart like any other.
+          if (behavior === 'browser' || stage || ((whole || hasCaptions && !looks && !context.live) && behavior === 'moving')) c.blocked = true;
           if (behavior === 'moving' || behavior === 'css') c.moving = true;
           if (behavior === 'css') cssPaths.add(new URL(srcHref(c.src), site.url + '/' + entry).pathname);
         }
@@ -335,20 +347,35 @@ export async function planMetal(context, whole = false, cuda = false) {
   // Avoid paying for many tiny native jobs sandwiched between browser frames.
   if (!native.length || (native.length < chunks.length &&
     native.reduce((n,c) => n + c.b - c.a, 0) < Math.max(fps / 2, native.length * fps / 5))) return null;
-  return { chunks, context, looks, overs, over, heic, colors, inks, late, luts, gpuLimit, cuda709: cuda709 && chunks.every(c => c.files.size > 0),
+  return { chunks, context, looks, overs, over, heic, veils, veiled: [...new Set(clips.filter(c => c.veil).map(c => c.id))], colors, inks, late, luts, gpuLimit, cuda709: cuda709 && chunks.every(c => c.files.size > 0),
     expected: { first, last, windows, cssPaths: [...cssPaths], looks, live: context.live, overs, flat: [...inks.keys(), ...new Set(clips.filter(c => c.over).map(c => c.id))] } };
 }
 
-/** @param {{context: Context, looks: boolean, overs: boolean, over: Map<string, { table: string, crisp: { reach: number, gain: number } | null }>, heic: Map<string, string>, colors: Colors, inks: Map<string, string>, late: Map<string, number>}} metal
+/** The pictures unpacked for a part, once it is written. @param {string} [dir] */
+export const forget = async (dir) => { if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {}); };
+
+/** @param {{context: Context, looks: boolean, overs: boolean, over: Map<string, { table: string, crisp: { reach: number, gain: number } | null }>, heic: Map<string, string>, colors: Colors, inks: Map<string, string>, late: Map<string, number>,
+ * veils: Map<string, import('./see-through.mjs').SeeThrough>, veiled: string[]}} metal
  * @param {Window} c @param {AbortSignal} signal */
-export async function sampleMetal({ context, looks, overs, over, heic, colors, inks, late }, c, signal) {
+export async function sampleMetal({ context, looks, overs, over, heic, colors, inks, late, veils, veiled }, c, signal) {
   const { probe, fps, end, plain, size, scale } = context;
   const { film, root, entry } = probe;
   signal.throwIfAborted();
-  const layers = await watchPagePlanning(film.page, metalLayers(film.page, c.b - c.a, fps, end, c.a, c.pages, looks, [...inks.keys()], context.live, overs));
+  const layers = await watchPagePlanning(film.page, metalLayers(film.page, c.b - c.a, fps, end, c.a, c.pages, looks, [...inks.keys()], context.live, overs, veiled));
   signal.throwIfAborted();
   if (!layers || layers.frames.length !== c.b - c.a || layers.overlay !== c.pages) return null;
-  const plan = metalPlan(layers.frames, root, entry, plain, fps, scale, looks ? { size, heic, colors, inks, late, overs: over, ground: layers.ground } : undefined);
-  if (!plan || (!plan.movies.length && !plan.stills && !layers.overlay)) return null;
-  return { ...plan, width: size.w, height: size.h };
+  /** What the part shows of each see-through video: its first frame and its last. @type {Map<string, { dir: string, from: number, to: number }>} */
+  const shown = new Map();
+  const pictures = veils.size && [...c.files].some(file => veils.has(file)) ? await pictureFolder() : undefined;
+  const seen = new Map([...pictures ? veils : []].map(([file, of], i) => [file, { of, picture: (/** @type {number} */ n) => {
+    const part = shown.get(file) ?? { dir: join(pictures ?? '', String(i)), from: n, to: n };
+    shown.set(file, { ...part, from: Math.min(part.from, n), to: Math.max(part.to, n) });
+    return join(part.dir, `${n}.png`);
+  } }]));
+  try {
+    const plan = metalPlan(layers.frames, root, entry, plain, fps, scale, looks ? { size, heic, colors, inks, late, overs: over, ground: layers.ground, veils: seen } : undefined);
+    if (!plan || (!plan.movies.length && !plan.stills && !layers.overlay)) { await forget(pictures); return null; }
+    await Promise.all([...shown].map(([file, { dir, from, to }]) => unpack(file, /** @type {import('./see-through.mjs').SeeThrough} */ (veils.get(file)), dir, from, to, signal)));
+    return { ...plan, width: size.w, height: size.h, ...(pictures ? { pictures } : {}) };
+  } catch (error) { await forget(pictures); throw error; }
 }

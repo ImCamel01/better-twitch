@@ -98,6 +98,8 @@ const COPY_GOP_S = 0.25;
 const MAX_SECONDS = 10 * 60;
 /** A part of a long video is copied with this much either side of what its clips play: a seek lands near its ends. */
 const PART_MARGIN_S = 1;
+/** The longest a picture may begin after its file does for a copy of some parts of it (s), as the Mac's compositor has it. */
+const MAX_BEGINS_S = 1;
 /** Parts closer than this are copied as one: each part decodes the file from the key frame before it. */
 const PART_JOIN_S = 2;
 /** Maximum simultaneous seeks into one file while planning a partial copy. */
@@ -268,9 +270,10 @@ function copySpans(parts, seconds) {
 /** A sparse VFR recording may hold its previous picture across the whole lead-in to a cut. A partial copy
  * would hold a different picture there. Check the lead-in of each disjoint part and the short tail writeParts
  * keeps. Asking once for these packet timestamps leaves the rest of the recording unread.
- * @param {string} file @param {[number, number][]} parts @param {number} seconds @param {AbortSignal} [signal] */
-export async function hasSparseAnchors(file, parts, seconds, signal) {
-  const windows = parts.map(([a]) => [a, a === 0 ? 0 : a + PART_MARGIN_S - 0.001]);
+ * @param {string} file @param {[number, number][]} parts @param {number} seconds @param {AbortSignal} [signal]
+ * @param {number} [begins] when the file's first picture comes */
+export async function hasSparseAnchors(file, parts, seconds, signal, begins = 0) {
+  const windows = parts.map(([a]) => [a, a === 0 ? begins : a + PART_MARGIN_S - 0.001]);
   windows.push([seconds - 0.3, seconds]);
   try {
     const intervals = windows.map(([a, b]) => `${a}%${b + 0.05}`).join(',');
@@ -358,11 +361,12 @@ export async function copyNeed(file, { plays, slow = true, played = null, signal
       const saved = (slowly.seconds - copied) * slowly.fps * slowly.w * slowly.h;
       if (copied > slowly.seconds / 2 || saved < 1920 * 1080 * 30 * 8) return need;
     }
-    // The partial copy holds the first and last moments of the container. Leave a delayed or shorter picture alone.
-    const duration = Number(stream.duration);
-    if (Number(stream.start_time) !== 0 || Number(info.format?.start_time) !== 0 ||
-        !Number.isFinite(duration) || Math.abs(duration - slowly.seconds) > 0.2) return need;
-    if (!(await hasSparseAnchors(file, parts, slowly.seconds, signal))) return need;
+    // The partial copy holds the first and last moments of the container. Leave a shorter picture alone, and one that
+    // begins long after the sound. A clip cut from a stream has its first picture 0.1 to 0.3 s in: that one is kept where it is.
+    const duration = Number(stream.duration), begins = Number(stream.start_time);
+    if (!(begins >= 0 && begins <= MAX_BEGINS_S) || Number(info.format?.start_time) !== 0 ||
+        !Number.isFinite(duration) || Math.abs(begins + duration - slowly.seconds) > 0.2) return need;
+    if (!(await hasSparseAnchors(file, parts, slowly.seconds, signal, begins))) return need;
   }
   return parts && used <= MAX_SECONDS ? { ...need, parts, seconds: slowly.seconds } : null;
 }
@@ -987,7 +991,9 @@ async function writeSegments(file, target, kept, { coding, decoding = [], togeth
     const us = kept.map((k) => Math.round(k.from * 1e6));
     writeFileSync(join(work, 'parts.ffconcat'), `${['ffconcat version 1.0', ...kept.flatMap((_, i) => [`file '${i}.ts'`, ...(i + 1 < kept.length ? [`duration ${(us[i + 1] - us[i]) / 1e6}`] : [])])].join('\n')}\n`);
     // Concat resolves the list as a URL. Keep any # or ? in the temp folder out of that URL.
-    await encode(['-f', 'concat', '-safe', '0', '-i', 'parts.ffconcat'], ['-c', 'copy'], resolve(target), work);
+    // Concat starts the first part at nought. Where the file's picture begins after its sound, as a clip cut from a
+    // stream does, every frame would come that much too early.
+    await encode(['-f', 'concat', '-safe', '0', '-i', 'parts.ffconcat'], ['-c', 'copy', ...(us[0] > 0 ? ['-output_ts_offset', String(us[0] / 1e6)] : [])], resolve(target), work);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

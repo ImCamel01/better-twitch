@@ -36,7 +36,8 @@ import { drawnFrames, keepsChange, momentsOf } from './keeps-change.mjs';
 import { appBrowser } from './app-browser.mjs';
 import { deliveryOutputs, encodeMetal, layerCoverage } from './metal.mjs';
 import { handsOver } from './metal-live.mjs';
-import { pageFilm, planMetal, sampleMetal } from './metal-timeline.mjs';
+import { forget, pageFilm, planMetal, sampleMetal } from './metal-timeline.mjs';
+import { pagesUnder } from './see-through.mjs';
 import { observePage } from './metal-pages.mjs';
 import { prepareWindowsFilters } from './windows-filters.mjs';
 import { pageSourceType, captureEvents, eventFilter } from './windows-pages.mjs';
@@ -1893,6 +1894,17 @@ async function renderPicture(args, opts, requestSurface, app) {
           }
           return left.shift();
         };
+        // The compositor and the overlay tab have separate contexts. Give
+        // each tab at most one future window, keeping the tail available
+        // to workers finishing earlier and respecting the PNG memory cap.
+        const drawAhead = () => {
+          if (!overlays || beside || left.length < engines.length || !left[0].pages || left[0].mode === 'browser' || late.has(left[0])
+            || helperMissing || stop.signal.aborted || budget().available <= RESERVE + engines.length * 128 * 1024 ** 2) return;
+          const chunk = left.shift();
+          clock.overlayPrefetches++;
+          reserved = { chunk, ink: capture(chunk) };
+          reserved.ink.catch(() => {});
+        };
         try {
           for (let c = beside ? next() : left.shift(); c && !stop.signal.aborted; c = reserved?.chunk ?? next()) {
             const pending = reserved;
@@ -1902,6 +1914,8 @@ async function renderPicture(args, opts, requestSurface, app) {
               const finish = entered(c, 'composition', cudaComposite ? 'cuda' : windowsGPU ? 'webgpu' : drawingChip ? 'compose' : c.mode === 'motion' ? 'metal-motion' : 'metal');
               let made = 0;
               let ok = false;
+              /** @type {string | undefined} */
+              let pictures;
               try {
                 // Compile on each engine while its overlay is being drawn.
                 if (windowsGPU && !cudaComposite && remaining < c.b - c.a) {
@@ -1911,6 +1925,7 @@ async function renderPicture(args, opts, requestSurface, app) {
                   remaining = metal.gpuLimit;
                 }
                 const plan = await sampleMetal(metal, c, stop.signal);
+                pictures = plan?.pictures;
                 if (plan && (!draftLayer || plan.movies.length === 1)) {
                   for (const { file } of plan.movies) onSource(file, file);
                   if (c.pages && overlays === undefined) overlays = await metalPages({
@@ -1928,21 +1943,16 @@ async function renderPicture(args, opts, requestSurface, app) {
                         ? encodeCuda({ ...plan, ...ink }, store.drawing(c), { ...how, windowsIndex, acceptStream, seeking: opts.seeking })
                         : encodeWindows({ ...plan, ...ink }, store.drawing(c), { ...how, browser: engine, stage, reuse: true, windowsIndex });
                       encodes.push(encoding.catch(() => {}));
-                      // The compositor and the overlay tab have separate contexts. Give
-                      // each tab at most one future window, keeping the tail available
-                      // to workers finishing earlier and respecting the PNG memory cap.
-                      if (overlays && left.length >= engines.length && left[0].pages && left[0].mode !== 'browser'
-                          && !helperMissing && !stop.signal.aborted && budget().available > RESERVE + engines.length * 128 * 1024 ** 2) {
-                        const chunk = left.shift();
-                        clock.overlayPrefetches++;
-                        reserved = { chunk, ink: capture(chunk) };
-                        reserved.ink.catch(() => {});
-                      }
+                      drawAhead();
                       const scaled = await encoding;
                       webgpuScaleFrames += scaled;
                     } else {
                       const target = draftLayer ? layerFormat(out, size, total, chunks.length === 1 && stagedLayer) : picture;
-                      const coverage = await encodeMetal({ ...plan, ...ink, draftLayer }, store.drawing(c), { ...how, format: target, singlePart });
+                      const encoding = encodeMetal({ ...(c.under && pictures ? await pagesUnder(plan, ink, pictures) : { ...plan, ...ink }), draftLayer }, store.drawing(c), { ...how, format: target, singlePart });
+                      encoding.catch(() => {});
+                      // The one encoder otherwise waits for the next part's subtitles each time.
+                      if (!overlays?.live) drawAhead();
+                      const coverage = await encoding;
                       if (coverage) coverageByChunk.set(c, coverage);
                     }
                     if (rateFile) rateParts.set(c, rateFile);
@@ -1956,7 +1966,7 @@ async function renderPicture(args, opts, requestSurface, app) {
                 if (error instanceof PagePlanningTimeout) throw error;
                 // Nor is a chip that gave up every part so far asked for them all.
                 if (windowsGPU || error?.code === 'ENOENT' || error?.code === 'EACCES' || (drawingChip && gpuFallbacks > 1 && !composedFrames)) helperMissing = true;
-              }
+              } finally { await forget(pictures); }
               if (ok) {
                 await finished(c);
                 composedFrames += c.b - c.a;

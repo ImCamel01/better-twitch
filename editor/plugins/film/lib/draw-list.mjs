@@ -33,13 +33,14 @@ export const LOOK_NUMBERS = 176, PLAIN_NUMBERS = 56;
 /** The first thing wrong with a list, null when there is none. No compositor is given one with a fault (metal.mjs
  * encodeMetal).
  * @param {DrawList} list @returns {string | null} */
+export const MOST_STILLS = 700;
 export function drawListFault(list) {
   const { width, height, frames, movies, stills = [], looks = [], grades = [], raster = 1, draftLayer, overlay, overlays, overlayIndices } = list;
   const numbers = (/** @type {unknown} */ of, /** @type {number} */ count) => Array.isArray(of) && of.length === count && of.every(Number.isFinite);
   const sized = (/** @type {number[]} */ size, /** @type {number} */ most) => size.length === 2 && size.every((n) => Number.isInteger(n) && n > 0 && n <= most);
   const among = (/** @type {number | undefined} */ i, /** @type {unknown[]} */ of) => i === undefined || (Number.isInteger(i) && i >= 0 && i < of.length);
   if (!sized([width, height], 4096) || !(raster > 0 && raster < Infinity)) return 'size';
-  if (!frames?.length || movies.length > 128 || stills.length > 256 || grades.length > 64) return 'length';
+  if (!frames?.length || movies.length > 128 || stills.length > MOST_STILLS || grades.length > 64) return 'length';
   if (!movies.every(({ times }) => times.length && times.every((t, i) => Number.isSafeInteger(t) && t >= (times[i - 1] ?? 0)))) return 'times';
   if (!looks.every((look) => numbers(look, LOOK_NUMBERS))) return 'looks';
   if (!grades.every((tables) => tables.length > 0 && tables.length <= 4)) return 'grades';

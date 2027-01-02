@@ -7,11 +7,16 @@ const crypto = require('crypto');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const { run } = require('./tools');
+const { unpack } = require('./unpack');
+
+const GONE = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }; // Windows holds on to a file for a moment while it is checked for viruses
+// The same goes for moving a folder: it is tried for a few seconds, so that a finished download isn't thrown away.
+const move = async (from, to) => { for (let i = 1; ; i++) try { return await fsp.rename(from, to); } catch (e) { if (i > 10 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e; await new Promise((r) => setTimeout(r, i * 100)); } };
 
 class Model {
   // about: { home, name, dir?, url, needed: [files], called, file? (the name of a model that is one file, not packed), sha256?, drop: [what isn't kept] }
   // onState({ state: 'download' | 'unpack' | 'ready' | 'none' | 'failed', percent?, total?, error? })
-  constructor(about, onState = () => {}) { Object.assign(this, about); this.dir = about.dir || path.join(this.home, this.name); this.onState = onState; }
+  constructor(about, onState = () => {}) { Object.assign(this, about); this.dir = about.dir || path.join(this.home, this.name); this.onState = onState; this.ownUnpack = process.platform === 'win32'; }
 
   get ready() { return this.needed.every((f) => fs.existsSync(path.join(this.dir, f))); }
 
@@ -25,7 +30,7 @@ class Model {
     const tmp = path.join(this.home, 'new'), pack = path.join(tmp, 'model.tar.bz2'), { called } = this;
     this.abort = new AbortController();
     try {
-      await fsp.rm(tmp, { recursive: true, force: true });
+      await fsp.rm(tmp, GONE);
       await fsp.mkdir(tmp, { recursive: true });
       this.onState({ state: 'download', percent: 0 });
       const r = await fetch(this.url, { signal: this.abort.signal });
@@ -38,20 +43,19 @@ class Model {
       if (this.sha256 && sum.digest('hex') !== this.sha256) throw new Error(`The ${called} that came isn't the one expected, so it wasn't used.`);
       if (this.file) { await fsp.mkdir(path.join(tmp, this.name)); await fsp.rename(pack, path.join(tmp, this.name, this.file)); } else {
       this.onState({ state: 'unpack', percent: 100 });
-      // Windows, macOS and Linux all come with a tar that reads this. Windows needs its own copy, not one from a shell.
-      const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-      await run(tar, ['-xjf', pack, '-C', tmp], { signal: this.abort.signal });
+      // macOS and Linux come with a tar that reads this. The one in Windows 10 doesn't, so there the app does it itself.
+      if (this.ownUnpack) await unpack(pack, tmp, { signal: this.abort.signal }); else await run('tar', ['-xjf', pack, '-C', tmp], { signal: this.abort.signal });
       }
-      for (const f of this.drop || []) await fsp.rm(path.join(tmp, this.name, f), { recursive: true, force: true });
-      await fsp.rm(this.dir, { recursive: true, force: true });
-      await fsp.rename(path.join(tmp, this.name), this.dir);
+      for (const f of this.drop || []) await fsp.rm(path.join(tmp, this.name, f), GONE);
+      await fsp.rm(this.dir, GONE);
+      await move(path.join(tmp, this.name), this.dir);
       if (!this.ready) throw new Error(`The ${called} download wasn't complete. Try again.`);
       this.onState({ state: 'ready' });
     } catch (e) {
       const stopped = this.abort.signal.aborted;
       this.onState(stopped ? { state: 'none' } : { state: 'failed', error: e.message });
       throw stopped ? new Error('Stopped.') : e.message === 'fetch failed' ? new Error(`The ${called} couldn't be downloaded. Check your connection.`) : e;
-    } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
+    } finally { await fsp.rm(tmp, GONE).catch(() => {}); }
   }
 
   stop() { this.abort?.abort(); this.child?.kill(); }

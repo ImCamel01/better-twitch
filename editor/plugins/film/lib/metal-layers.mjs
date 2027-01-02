@@ -20,13 +20,14 @@
  *   plain footage: captions over it, and the looks only the Mac's has (a fade, a photo, a turned box: metal-look.mjs).
  *   `overs`: filters on tracks of their own too.
  *   `live`: a tab draws each frame of the pages while it is composed, whatever they look like. Windows reads its layers here too.
+ *   `veils`: see-through videos, by their clips: always looks, and pages may lie under them.
  * @typedef {string[]} Flat The clips that are pages of one color: pictures of their own, wherever they lie.
  * @typedef {{ color: string, stage: [number, number] }} Ground What the stage is under its clips, where that is not black.
  */
 
 /** @param {{first: number, last: number, fps: number, end: number, scan: boolean, tries?: boolean, flat?: Flat} & MetalHow} how
  * @returns {{ frames: MetalLayer[][], overlay: boolean, ground?: Ground } | MetalWindow[] | null} */
-function readLayers({ first, last, fps, end, scan, tries, captions, looks, live, overs, flat = [] }) {
+function readLayers({ first, last, fps, end, scan, tries, captions, looks, live, overs, flat = [], veils = [] }) {
   const W = /** @type {any} */ (window);
   const stage = W.__filmEditor?.stage;
   if (!stage) return null;
@@ -69,7 +70,7 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
     if (!section || section.children.length !== 2 || section.firstElementChild?.tagName !== 'TRACK'
       || section.lastElementChild !== el || getComputedStyle(el).zIndex !== String(sections.length - track)
       // The frames with footage over the captions are the browser's (metalChunks), not all of them.
-      || (!(looks && scan) && active.some(({ c }) => (c.kind === 'video' || c.kind === 'still' || flat.includes(c.id)) && c.track <= track))) return null;
+      || (!(looks && scan) && active.some(({ c }) => !veils.includes(c.id) && (c.kind === 'video' || c.kind === 'still' || flat.includes(c.id)) && c.track <= track))) return null;
     textSections.add(section);
     overlays.push({ a: first, b: last, id: 'captions-' + track, kind: 'captions', src, track, changes });
   }
@@ -287,7 +288,7 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
       const dress = { view: css.getPropertyValue('object-view-box'), radius: [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius],
         shadow: css.boxShadow, border, outline: outline && { ...outline, offset: parseFloat(css.outlineOffset) } };
       // Footage upright in its box, sized about its middle, at most cut to a shape.
-      const plain = c.kind === 'video' && !dressed && m.is2D && !m.b && !m.c && m.a === 1 && m.d === 1
+      const plain = c.kind === 'video' && !veils.includes(c.id) && !dressed && m.is2D && !m.b && !m.c && m.a === 1 && m.d === 1
         && Math.abs(cx - (x + w / 2)) <= 0.001 && Math.abs(cy - (y + h / 2)) <= 0.001
         && (fit === 'cover' || fit === 'contain' || fit === 'fill') && pos.length === 2 && pos.every(p => /^\d+(?:\.\d+)?%$/.test(p) && parseFloat(p) <= 100)
         && ['normal', 'screen'].includes(blend) && css.translate === 'none' && css.rotate === 'none'
@@ -357,6 +358,7 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
     if (blocked(c)) return null;
     if (c.kind === 'video' || c.kind === 'still' || even(c)) {
       footage = true;
+      if (veils.includes(c.id)) continue; // the pages are laid under it where they are (see-through.mjs pagesUnder)
       for (let f = a; f < b; f++) front[f - first] = Math.min(front[f - first], c.track);
     }
   }
@@ -408,9 +410,9 @@ export async function metalWindows(page, first, last, fps, end, captions = false
 
 /** @param {import('playwright-core').Page} page @param {number} frames @param {number} fps @param {number} end @param {number} [first]
  * @param {boolean} [captions] @param {boolean} [looks] @param {Flat} [flat] @param {boolean} [live] */
-export async function metalLayers(page, frames, fps, end, first = 0, captions = false, looks = false, flat = [], live = false, overs = false) {
+export async function metalLayers(page, frames, fps, end, first = 0, captions = false, looks = false, flat = [], live = false, overs = false, veils = /** @type {string[]} */ ([])) {
   const last = first + frames;
   if (!valid(first, last, fps, end)) return null;
-  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: false, captions, looks, flat, live, overs }).catch(() => null);
+  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: false, captions, looks, flat, live, overs, veils }).catch(() => null);
   return Array.isArray(result) ? null : result;
 }
