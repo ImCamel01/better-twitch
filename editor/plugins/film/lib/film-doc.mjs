@@ -496,7 +496,9 @@ export function registerEffects(win) {
  */
 export function clipIdFor(src, used) {
   const base = (src ?? '').split(/[/\\]/).pop() ?? '';
-  const stem = trimDashes(base.replace(/\.[A-Za-z0-9]+$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '-')) || 'clip';
+  /* its keyframes are named after it, and a CSS name holds no other letters here (KEYFRAMES_NAME) and begins with no number */
+  const plain = trimDashes(base.replace(/\.[A-Za-z0-9]+$/, '').replace(/[^\w-]+/g, '-')) || 'clip';
+  const stem = /^\d/.test(plain) ? `c-${plain}` : plain;
   const taken = new Set(used);
   if (!taken.has(stem)) return stem;
   let n = 2;
@@ -1381,24 +1383,24 @@ const curveSpeeds = (clip) => {
 
 /**
  * What is done to a video clip's picture before its grade, in the copy the host makes of it (seekable.mjs, treat.mjs):
- * steadied (steadyOf), its noise taken out (`--of-denoise`, 1–100), a light that flickers evened out (`--of-deflicker:
+ * drawn sharper by AI (`--of-enhance: better | faster`), steadied (steadyOf), its noise taken out (`--of-denoise`, 1–100), a light that flickers evened out (`--of-deflicker:
  * on`), smeared by its motion as an open shutter would (`--of-motion-blur`, 1–100) and, where it plays slower than it
  * was shot, given the frames in between (`--of-slow-motion`: `flow`, worked out by the motion, or `blend`, one fading
  * into the next). How fast it plays is said with the last two, which go by it. Null when nothing is done to it, or for
  * another kind of clip; a browser alone shows the picture as it is.
  * @param {{ src?: unknown, sound?: unknown, style?: unknown, speed?: number, speedCurve?: [number, number][], time?: number[] } | null | undefined} clip
- * @returns {{ steady?: { strength: number, crop: boolean }, denoise?: number, deflicker?: boolean, blur?: number, slow?: 'flow' | 'blend', speed?: number, curve?: [number, number][] } | null}
+ * @returns {{ enhance?: 'better' | 'faster', steady?: { strength: number, crop: boolean }, denoise?: number, deflicker?: boolean, blur?: number, slow?: 'flow' | 'blend', speed?: number, curve?: [number, number][] } | null}
  */
 export function treatOf(clip) {
-  if (kindOf(clip) !== 'video' || typeof clip?.style !== 'string' || !/--of-(?:stabilize|denoise|deflicker|motion-blur|slow-motion)\b/.test(clip.style)) return null;
+  if (kindOf(clip) !== 'video' || typeof clip?.style !== 'string' || !/--of-(?:enhance|stabilize|denoise|deflicker|motion-blur|slow-motion)\b/.test(clip.style)) return null;
   const all = declarations(clip.style), said = (/** @type {string} */ name) => all.findLast(([prop]) => prop === name)?.[1]?.trim().toLowerCase();
   const amount = (/** @type {string} */ name) => { const n = Math.round(Number(said(name))); return n >= 1 ? Math.min(100, n) : 0; };
-  const steady = steadyOf(clip), denoise = amount('--of-denoise'), blur = amount('--of-motion-blur'), way = said('--of-slow-motion');
+  const steady = steadyOf(clip), denoise = amount('--of-denoise'), blur = amount('--of-motion-blur'), way = said('--of-slow-motion'), ai = said('--of-enhance'), enhance = ai === 'better' || ai === 'faster' ? ai : null;
   const whole = clipSpeed(clip), curve = curveSpeeds(clip);
   const slow = (way === 'flow' || way === 'blend') && clipSlowed(clip) ? way : null;
-  if (!steady && !denoise && !blur && !slow && said('--of-deflicker') !== 'on') return null;
+  if (!enhance && !steady && !denoise && !blur && !slow && said('--of-deflicker') !== 'on') return null;
   return {
-    ...(steady ? { steady } : {}), ...(denoise ? { denoise } : {}), ...(said('--of-deflicker') === 'on' ? { deflicker: true } : {}), ...(blur ? { blur } : {}), ...(slow ? { slow } : {}),
+    ...(enhance ? { enhance } : {}), ...(steady ? { steady } : {}), ...(denoise ? { denoise } : {}), ...(said('--of-deflicker') === 'on' ? { deflicker: true } : {}), ...(blur ? { blur } : {}), ...(slow ? { slow } : {}),
     ...(!blur && !slow ? {} : curve ? { curve } : whole !== 1 ? { speed: whole } : {}),
   };
 }
@@ -1413,19 +1415,19 @@ export const clipSlowed = (clip) => (curveSpeeds(clip)?.map(([, v]) => v) ?? [cl
 /** What is done to a picture (treatOf) as a page asks its host for the copy (`__film/graded`), and as the host reads it.
  * @param {ReturnType<typeof treatOf>} treat @returns {[string, string][]} */
 export const treatAsk = (treat) => (!treat ? [] : /** @type {[string, string | undefined | false][]} */ ([
-  ['steady', treat.steady && String(treat.steady.strength)], ['steady-crop', treat.steady && !treat.steady.crop && 'none'],
+  ['enhance', treat.enhance], ['steady', treat.steady && String(treat.steady.strength)], ['steady-crop', treat.steady && !treat.steady.crop && 'none'],
   ['denoise', treat.denoise && String(treat.denoise)], ['deflicker', treat.deflicker && 'on'], ['blur', treat.blur && String(treat.blur)], ['slow', treat.slow],
   ['speed', treat.speed && String(treat.speed)], ['curve', treat.curve && treat.curve.map((p) => p.join(' ')).join(',')],
 ]).filter(/** @returns {p is [string, string]} */ (p) => Boolean(p[1])));
 /** @param {{ get(name: string): string | null } | null | undefined} query @returns {ReturnType<typeof treatOf>} */
 export function treatAsked(query) {
   const amount = (/** @type {string} */ name) => { const n = Math.round(Number(query?.get(name) ?? 0)); return n >= 1 && n <= 100 ? n : 0; };
-  const strength = amount('steady'), denoise = amount('denoise'), blur = amount('blur'), slow = query?.get('slow');
+  const strength = amount('steady'), denoise = amount('denoise'), blur = amount('blur'), slow = query?.get('slow'), enhance = query?.get('enhance');
   const speed = Number(query?.get('speed') ?? 1);
   const curve = (query?.get('curve') ?? '').split(',').filter(Boolean).map((p) => /** @type {[number, number]} */ (p.split(' ').map(Number)));
   const drawn = curve.length > 1 && curve.length <= 60 && curve.every((p, i) => p.length === 2 && p.every(Number.isFinite) && p[1] > 0 && (i === 0 || p[0] > curve[i - 1][0]));
   const treat = {
-    ...(strength ? { steady: { strength, crop: query?.get('steady-crop') !== 'none' } } : {}), ...(denoise ? { denoise } : {}),
+    ...(enhance === 'better' || enhance === 'faster' ? { enhance: /** @type {'better' | 'faster'} */ (enhance) } : {}), ...(strength ? { steady: { strength, crop: query?.get('steady-crop') !== 'none' } } : {}), ...(denoise ? { denoise } : {}),
     ...(query?.get('deflicker') === 'on' ? { deflicker: true } : {}), ...(blur ? { blur } : {}), ...(slow === 'flow' || slow === 'blend' ? { slow: /** @type {'flow' | 'blend'} */ (slow) } : {}),
   };
   if (!Object.keys(treat).length) return null;

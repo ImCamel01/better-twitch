@@ -1152,3 +1152,18 @@ export function filterScriptOption() {
   return scriptOption;
 }
 
+/** @type {Promise<string> | null} */
+let demuxTimes = null;
+/**
+ * What `-enc_time_base` is told for the file's own clock: `demux` since ffmpeg 6.1, `-1` before (the one the app carries
+ * for Macs is 6.0, which refuses the word and writes nothing).
+ */
+export function demuxTimeBase() {
+  demuxTimes ??= new Promise((done) => {
+    const r = spawnSync('ffmpeg', ['-hide_banner', '-version'], { encoding: 'utf8', windowsHide: true });
+    const [, major, minor] = /^ffmpeg version n?(\d+)\.(\d+)/m.exec(String(r.stdout ?? '')) ?? [];
+    done(major && (Number(major) < 6 || (Number(major) === 6 && Number(minor) < 1)) ? '-1' : 'demux');
+  });
+  return demuxTimes;
+}
+

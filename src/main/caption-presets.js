@@ -68,6 +68,9 @@ const EDITOR_WAS = { clean: 'plain', pop: 'bubble', karaoke: 'karaoke', bounce: 
 const MAX = 900; // the widest a line gets
 const HEX = /^#[0-9a-f]{6}$/i;
 const COLORS = ['#ffe14a', '#ff8a1f', '#ff5a5a', '#ff7bd5', '#4ad8ff', '#3dff7f', '#ffffff'];
+// The color of someone else's words when people are told apart: who 0 has the style's own, then these in turn.
+const PEOPLE = ['#4ad8ff', '#ff9bdc', '#7dff9e', '#ffb14a'];
+const inkOf = (who, own) => (who > 0 ? PEOPLE[(who - 1) % PEOPLE.length] : own);
 const inkOn = (c) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); return r * 0.299 + g * 0.587 + b * 0.114 > 140 ? '#111111' : '#ffffff'; }; // black or white, whichever reads on this color
 
 // A caption's style with what was changed on it: { style, font, text, color }. Another font keeps how big it looks.
@@ -130,6 +133,12 @@ const POP = 5; // steps of 1/30 s the whole caption pops in by
 const BEATS = { word: 8, hop: 12, one: 6, type: 14 };
 const beatsOf = (look) => BEATS[look.enter] || (look.mark === 'run' ? 8 : 0); // how many steps a word moves for once it is said
 const steps = (t, from, most) => Math.max(0, Math.min(most, Math.floor((t - from) * 30 + 1e-3)));
+// Every second a caption's picture can change at, as caption-draw.js stateOf() counts them. ids: the styles it may have.
+function changesAt(ids, from, words) {
+  const looks = ids.map((id) => CAPTION_STYLES[id]).filter(Boolean), beats = Math.max(0, ...looks.map(beatsOf)), pop = looks.some((l) => l.enter === 'page') ? POP : 0;
+  const run = (t, n) => Array.from({ length: n }, (_, k) => t + (k + 1 - 1e-3) / 30);
+  return [...run(from, pop), ...[from, ...words].flatMap((t) => [t - 1e-6, ...run(t, beats)])];
+}
 
 // ---------- lines ----------
 
@@ -232,13 +241,14 @@ function pickVtt(vtt, id, lib, mine) {
 // A caption's words, each with its time and whether it stands out: [{ text, from, key }].
 function wordsOf(cue, lib) {
   const out = [];
-  const walk = (nodes, t, key) => nodes.forEach((n) => { const at = n.t ?? t, k = n.type === 'tag' && n.classes.includes('key') ? true : n.type === 'tag' && n.classes.includes('nokey') ? false : key; if (n.type === 'tag') return walk(n.children, at, k);
-    n.text.split(/(\s+)/).forEach((p) => { if (/\n/.test(p) && out.length) out.br = true; if (p.trim()) { out.push({ text: p, from: at, ...(k === undefined ? {} : { key: k }), ...(out.br ? { br: true } : {}) }); out.br = false; } }); });
+  const walk = (nodes, t, key, who) => nodes.forEach((n) => { const at = n.t ?? t, k = n.type === 'tag' && n.classes.includes('key') ? true : n.type === 'tag' && n.classes.includes('nokey') ? false : key, p = (n.type === 'tag' && Number(n.classes.find((c) => /^who\d+$/.test(c))?.slice(3))) || who; if (n.type === 'tag') return walk(n.children, at, k, p);
+    n.text.split(/(\s+)/).forEach((s) => { if (/\n/.test(s) && out.length) out.br = true; if (s.trim()) { out.push({ text: s, from: at, ...(k === undefined ? {} : { key: k }), ...(p ? { who: p } : {}), ...(out.br ? { br: true } : {}) }); out.br = false; } }); });
   walk(lib.cueNodes(cue.text), cue.start, undefined);
   delete out.br;
   return out;
 }
-const cueText = (words, lib) => words.map((w, i) => `${w.br ? '\n' : i ? ' ' : ''}<${lib.vttTime(w.from)}>${w.key === undefined ? lib.cueEscape(w.text) : `<c.${w.key ? 'key' : 'nokey'}>${lib.cueEscape(w.text)}</c>`}`).join('');
+const classOf = (w) => [...(w.key === undefined ? [] : [w.key ? 'key' : 'nokey']), ...(w.who ? [`who${w.who}`] : [])].join('.');
+const cueText = (words, lib) => words.map((w, i) => `${w.br ? '\n' : i ? ' ' : ''}<${lib.vttTime(w.from)}>${classOf(w) ? `<c.${classOf(w)}>${lib.cueEscape(w.text)}</c>` : lib.cueEscape(w.text)}`).join('');
 // The word `n` of a caption made to stand out, or not anymore. The first one clicked takes the place of the one picked here.
 function toggleKey(words, n, auto) {
   const on = keysOf(words, auto), picked = words.some((w) => w.key !== undefined);
@@ -251,13 +261,21 @@ function clickKey(list, page, n, auto) {
 }
 const autoKey = (style) => ['key', 'stack'].includes(CAPTION_STYLES[style]?.mark); // a look that picks its own key word
 const withKey = (vtt, cueId, n, auto, lib) => ({ ...vtt, cues: vtt.cues.map((q) => (q.id === cueId ? { ...q, text: cueText(toggleKey(wordsOf(q, lib), n, auto), lib) } : q)) });
-// The words clicked by hand, put back on captions that were written again: found by the word and the ones beside it.
+// The words clicked by hand, and who says them, put back on captions that were written again: found by the word and the ones beside it.
 const near = (list, i) => { const [a, w, b] = [list[i - 1]?.text, list[i].text, list[i + 1]?.text]; return [`${a} ${w} ${b}`, `${a} ${w} `, ` ${w} ${b}`]; }; // beside a cut one neighbour is another one
 function keepKeys(vtt, marks, lib) {
-  if (!marks.some((m) => m.key !== undefined)) return vtt;
-  const want = new Map(marks.flatMap((m, i) => near(marks, i).map((k) => [k, m.key])).reverse()), cues = vtt.cues.map((q) => wordsOf(q, lib)), all = cues.flat();
+  if (!marks.some((m) => m.key !== undefined || m.who)) return vtt;
+  const want = new Map(marks.flatMap((m, i) => near(marks, i).map((k) => [k, m])).reverse()), cues = vtt.cues.map((q) => wordsOf(q, lib)), all = cues.flat();
   let n = 0;
-  return { ...vtt, cues: vtt.cues.map((q, k) => { const words = cues[k].map((w) => { const key = near(all, n++).map((k) => want.get(k)).find((k) => k !== undefined); return key === undefined ? w : { ...w, key }; }); return words.some((w) => w.key !== undefined) ? { ...q, text: cueText(words, lib) } : q; }) };
+  return { ...vtt, cues: vtt.cues.map((q, k) => { const words = cues[k].map((w) => { const m = near(all, n++).map((k) => want.get(k)).find(Boolean); return { ...w, ...(m?.key === undefined ? {} : { key: m.key }), ...(m?.who ? { who: m.who } : {}) }; }); return words.some((w) => w.key !== undefined || w.who) ? { ...q, text: cueText(words, lib) } : q; }) };
+}
+// Who says each caption word, from the clip's own words in order; what the captions said about it before is dropped.
+function sayWho(vtt, said, lib) {
+  const want = new Map(said.flatMap((m, i) => near(said, i).map((k) => [k, i])).reverse()), cues = vtt.cues.map((q) => wordsOf(q, lib)), all = cues.flat();
+  let n = 0, at = 0;
+  // The next few words first, so a line two people both say is told apart; after a cut, by the words beside it.
+  const find = (i) => { for (let k = at; k < Math.min(said.length, at + 3); k++) if (said[k].text === all[i].text) return k; return near(all, i).map((k) => want.get(k)).find((k) => k !== undefined); };
+  return { ...vtt, cues: vtt.cues.map((q, k) => { const words = cues[k].map(({ who, ...w }) => { const m = find(n++); if (m !== undefined) at = m + 1; return { ...w, ...(said[m]?.who ? { who: said[m].who } : {}) }; }); return words.some((w) => w.key !== undefined || w.who) || cues[k].some((w) => w.who) ? { ...q, text: cueText(words, lib) } : q; }) };
 }
 // The same captions, this many words at a time. A pause, the end of a sentence and a caption placed by hand still end one.
 function regroup(vtt, size, lib) {
@@ -276,7 +294,7 @@ function regroup(vtt, size, lib) {
   for (const q of [...vtt.cues].sort((a, b) => a.start - b.start)) {
     const words = wordsOf(q, lib).map((w, i, all) => ({ ...w, from: i ? w.from : q.start, end: all[i + 1]?.from ?? q.end, ...(i ? {} : { id: q.id }) })), before = run?.words.at(-1);
     if (!words.length) continue;
-    if (run && (q.start - before.end > 0.35 || q.settings !== run.first.settings || /[.!?…]["')]?$/.test(before.text))) flush();
+    if (run && (q.start - before.end > 0.35 || q.settings !== run.first.settings || (words[0].who || 0) !== (before.who || 0) || /[.!?…]["')]?$/.test(before.text))) flush();
     if (run) run.words.push(...words); else run = { first: q, words };
   }
   flush();
@@ -285,4 +303,4 @@ function regroup(vtt, size, lib) {
 // The size a card's captions were drawn for, or null when the file has another look.
 const cardSize = (text) => Number(/--bt-card: ([\d.]+)/.exec(text)?.[1]) || null;
 
-module.exports = { PRESETS, GROUPS, CAPTION_STYLES, FIRST, EDITOR_WAS, FONTS, FACES, COLORS, MAX, POP, inkOn, wrap, pieces, captionLook, pickLook, autoLook, brandLook, tidyPreset, pickKey, keysOf, toggleKey, clickKey, autoKey, beatsOf, steps, captionRules, lookFromCss, lookOfVtt, cardVtt, cardText, cardSize, pickVtt, wordsOf, withKey, keepKeys, regroup };
+module.exports = { sayWho, PRESETS, GROUPS, CAPTION_STYLES, FIRST, EDITOR_WAS, FONTS, FACES, COLORS, MAX, POP, inkOn, inkOf, wrap, pieces, captionLook, pickLook, autoLook, brandLook, tidyPreset, pickKey, keysOf, toggleKey, clickKey, autoKey, beatsOf, steps, changesAt, captionRules, lookFromCss, lookOfVtt, cardVtt, cardText, cardSize, pickVtt, wordsOf, withKey, keepKeys, regroup };

@@ -18,6 +18,7 @@ const { isOwn, goneText } = require('./library-query');
 const styles = require('./styles');
 const P = require('./payoffs');
 const { watchBack, drawing } = require('./watch-back');
+const { graphicFor, dropGraphic } = require('./auto-graphics');
 
 const CHOICES = ['autoLength', 'autoCount', 'autoFormat', 'autoCaptionStyle', 'autoStream', 'autoBrand', 'autoCaptionTweak', 'autoCaptionSpot', 'autoStyle']; // the row on the page
 
@@ -28,14 +29,14 @@ const cut = (s, n) => String(s || '').trim().slice(0, n);
 // The words as lines with their times, one sentence a line, so a line's times are places to cut. A very long sentence goes on in the
 // next line, which starts with "…".
 function transcript(words, h = C.listenTo(words, null, Infinity)) {
-  const lines = [];
+  const lines = [], several = new Set(h.words.map((w) => w.who || 0)).size > 1;
   let line = null;
   h.words.forEach((w, i) => {
-    const go = line && !h.first[i], breath = go && w.t - (h.words[i - 1].t + h.words[i - 1].d) > 0.25;
+    const go = line && !h.first[i] && !(several && (w.who || 0) !== (h.words[i - 1].who || 0)), breath = go && w.t - (h.words[i - 1].t + h.words[i - 1].d) > 0.25;
     if (!go || line.words.length >= 40 || (line.words.length >= 20 && (breath || /[,;:]$/.test(h.words[i - 1].w)))) lines.push(line = { words: [], on: go });
     line.words.push(w);
   });
-  return lines.map((l) => `${f1(l.words[0].t)}-${f1(l.words.at(-1).t + l.words.at(-1).d)} ${l.on ? '… ' : ''}${l.words.map((w) => w.w).join(' ')}`).join('\n');
+  return (several ? 'Person 1 talks the most, so that is most likely the streamer.\n' : '') + lines.map((l) => `${f1(l.words[0].t)}-${f1(l.words.at(-1).t + l.words.at(-1).d)} ${several ? `Person ${(l.words[0].who || 0) + 1}: ` : ''}${l.on ? '… ' : ''}${l.words.map((w) => w.w).join(' ')}`).join('\n');
 }
 
 // How busy chat was in each 5 seconds, and a spread of what people typed.
@@ -234,7 +235,8 @@ function editOf(video, { base, words, duration, settings, heard = C.listenTo(wor
     layout: shape === '16:9' ? 'fit' : picks ? video.layout : base.layout, ...(shape === '16:9' ? { frame: { y: 0.5, zoom: 1 } } : {}),
     ...(brand ? { brand } : {}),
     // Captions on Auto take the brand's whole look; a style picked on the page keeps its own font.
-    captions: { ...autoLook(style, base.captions, { brand: brand?.captions, mine: settings.captionPresets, tweak: settings.autoCaptionTweak }), on: style !== 'off' && words.length > 0 },
+    captions: { ...autoLook(style, base.captions, { brand: brand?.captions, mine: settings.captionPresets, tweak: settings.autoCaptionTweak }), on: style !== 'off' && words.length > 0, who: !!settings.captionSpeakers },
+    audio: { ...base.audio, game: (settings.gameSound ?? 100) / 100 },
     hook: { ...base.hook, on: settings.autoHook !== false },
   }, duration);
 }
@@ -249,7 +251,7 @@ function autoApi(core, hooks = {}) {
   const plain = ({ abort, options, style, early, ...j }) => ({ ...j, styled: style?.name });
   // The edits made from these clips in the Editor, by clip: what the card opens.
   const inEditor = () => core.projects?.autos() || new Map();
-  const running = (j) => ['waiting', 'listening', 'looking', 'thinking', 'cutting', 'following', 'checking'].includes(j.state);
+  const running = (j) => ['waiting', 'listening', 'looking', 'thinking', 'cutting', 'following', 'checking', 'drawing'].includes(j.state);
   const set = (j, patch) => { Object.assign(j, patch); tell(); };
   const fresh = ({ clip, title, duration, extra, options, style = null, had = [] }) => ({ id: crypto.randomUUID(), ai: using(core, 'auto', hooks).name, clip, title, duration, state: 'waiting', extra, options, style, had, abort: new AbortController() });
 
@@ -261,11 +263,12 @@ function autoApi(core, hooks = {}) {
     // Stop is answered at once, whatever step is running; what that step still brings is dropped.
     const orStop = (work) => { let off; return Promise.race([work, new Promise((_, no) => { off = () => no(new Error('Stopped.')); stop.aborted ? off() : stop.addEventListener('abort', off, { once: true }); })]).finally(() => stop.removeEventListener('abort', off)); };
     let s = await orStop(core.api.shortGet(j.clip));
-    let words = s.words;
+    let words = core.api.shortOtherLanguage?.(j.clip) ? null : s.words; // heard again when another language was picked
     if (!words) {
       set(j, { state: 'listening', percent: 0 });
       words = await orStop(core.api.shortListen(j.clip, { signal: stop })).catch((e) => { if (/no sound/.test(e.message)) return []; throw e; });
     }
+    if (core.settings.captionSpeakers && words.length && words.every((w) => w.who === undefined)) set(j, { state: 'listening', percent: 0, model: false }), words = await orStop(core.api.shortWho(j.clip, words, { signal: stop })).catch((e) => { alive(); console.error('who', e.message); return words; });
     alive();
     set(j, { state: 'looking', percent: 0, model: false });
     const clip = s.clip, settings = { ...core.settings, ...j.options, ...styles.applied(j.style, j.options, core.settings) };
@@ -294,7 +297,7 @@ function autoApi(core, hooks = {}) {
     let made = 0, cards = [];
     // run: every video of one run carries the same time, which is how the page tells runs apart.
     const watch = settings.autoWatch !== false;
-    if (fits.length) set(j, { run: at, total: fits.length, watch });
+    if (fits.length) set(j, { run: at, total: fits.length, watch, graphics: !!j.style?.guide?.graphics });
     const framed = async ({ v, edit: plain }) => {
       set(j, { state: 'cutting', percent: 0 });
       // What is seen in it decides the framing and where the words go (framing.js). If that can't be done, the video is still made.
@@ -306,13 +309,21 @@ function autoApi(core, hooks = {}) {
       }
       return { v, edit };
     };
+    // A style can ask for a motion graphic. It is an extra: when it doesn't work out, the clip goes without.
+    const adorned = async (card, n) => {
+      if (!j.style?.guide?.graphics || card.drop) return card;
+      set(j, { state: 'drawing', percent: 0, drawn: n });
+      const graphic = await orStop(graphicFor({ core, card, clip, words, draw: drawer.draw, ask: (q) => orStop(ai.run(q)), signal: stop, onPercent: (percent) => { if (!stop.aborted) set(j, { percent }); } })).catch((e) => { alive(); console.error('auto graphic', e.message); return null; });
+      alive();
+      return graphic ? { ...card, edit: { ...card.edit, graphic } } : card;
+    };
     // One that was dropped is kept under Skipped with the reason, so nothing is lost when the AI is wrong.
     const keepCard = ({ v, edit, fixed, drop }) => {
       const data = { title: cut(v.title, 100) || clip.title, post: cut(v.post, 600), why: cut(v.why, 300), score: Math.round(score(v)), length: M.timing(edit, 30).all, edit, ...(j.style ? { style: j.style.id } : {}), ...(fixed ? { fixed } : {}), ...(drop ? { dropped: drop } : {}) };
       db.prepare('INSERT INTO auto_shorts VALUES (?, ?, ?, ?, ?)').run(crypto.randomUUID(), j.clip, at, drop ? 'skipped' : 'review', JSON.stringify(data));
       if (!drop) { made++; set(j, { made }); }
     };
-    for (const x of fits) { const card = await framed(x); alive(); if (watch) { cards.push(card); set(j, { cut: cards.length }); } else keepCard(card); }
+    for (const x of fits) { const card = await framed(x); alive(); if (watch) { cards.push(card); set(j, { cut: cards.length }); } else keepCard(await adorned(card, made)); }
     let unwatched = false;
     if (cards.length) {
       // Stopped from here on, they are there already, only not watched.
@@ -321,6 +332,7 @@ function autoApi(core, hooks = {}) {
       // Watching back is an extra. When it can't be done, the clips are shown as they are, and the page says so.
       cards = await orStop(watchBack({ cards, clip, h: heard, settings, placed: (e) => picked(settings, e, s.edit.captions.y) !== null, draw: drawer.draw, remake, withTmp: (fn) => core.withTmp(fn), signal: stop, ask: (q) => orStop(ai.run(q)), onWatched: (watched) => { if (!stop.aborted) set(j, { watched }); } })).catch((e) => { alive(); console.error('watch back', e.message); unwatched = true; return cards; });
       alive();
+      for (const i of cards.keys()) { const c = await adorned(cards[i], i); cards = cards.map((x, n) => (n === i ? c : x)); }
       if (!core.library.get(j.clip)) throw new Error('That clip is no longer in the library.');
       j.early = null;
       for (const c of cards) keepCard(c);
@@ -351,7 +363,7 @@ function autoApi(core, hooks = {}) {
     const j = jobs.find((x) => x.state === 'listening');
     if (!j) return;
     if (type === 'short-listen' && data.id === j.clip) set(j, { percent: data.percent, model: false });
-    if (type === 'speech' && ['download', 'unpack'].includes(data.state)) set(j, { percent: data.percent || 0, model: true });
+    if ((type === 'speech' || type === 'voices') && ['download', 'unpack'].includes(data.state)) set(j, { percent: data.percent || 0, model: true });
   });
 
   return {
@@ -413,7 +425,7 @@ function autoApi(core, hooks = {}) {
       d.length = M.timing(d.edit, 30).all;
       db.prepare("UPDATE auto_shorts SET data = ?, state = CASE state WHEN 'approved' THEN 'review' ELSE state END WHERE id = ?").run(JSON.stringify(d), id);
     },
-    autoRemove: (ids) => { for (const id of [].concat(ids)) db.prepare('DELETE FROM auto_shorts WHERE id = ?').run(id); },
+    autoRemove: (ids) => { for (const id of [].concat(ids)) { dropGraphic(core, shorts().find((s) => s.id === id)?.edit); db.prepare('DELETE FROM auto_shorts WHERE id = ?').run(id); } },
   };
 }
 

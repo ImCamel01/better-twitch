@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * What is done to a video clip's picture before it is graded, in the copy the preview and every export play
- * (seekable.mjs; the film's SPEC.md): steadied (`--of-stabilize`, stabilize.mjs), its noise taken out
+ * (seekable.mjs; the film's SPEC.md): drawn sharper by AI first (`--of-enhance`, enhance.mjs), steadied (`--of-stabilize`, stabilize.mjs), its noise taken out
  * (`--of-denoise`), a flicker of its light evened out (`--of-deflicker`), smeared by its motion as an open shutter
  * would (`--of-motion-blur`), and, slowed down, given the frames in between (`--of-slow-motion`).
  *
@@ -20,11 +20,11 @@ import { steadyName } from './stabilize.mjs';
 export const TREAT_VERSION = 1;
 
 /**
- * `denoise` and `blur`: how strongly, 1–100; `slow`: the frames in between worked out by the picture's motion (`flow`)
+ * `enhance`: drawn sharper by AI, `better` or `faster`; `denoise` and `blur`: how strongly, 1–100; `slow`: the frames in between worked out by the picture's motion (`flow`)
  * or by fading one into the next (`blend`); how fast the clip plays, which says how far its shutter's time reaches and
  * where frames are wanted: `speed`, or, for one whose speed changes, `curve` (points: a second of the file, the speed
  * there).
- * @typedef {{ steady?: import('./stabilize.mjs').Steady | null, denoise?: number, deflicker?: boolean, blur?: number,
+ * @typedef {{ enhance?: import('./enhance.mjs').Enhance | null, steady?: import('./stabilize.mjs').Steady | null, denoise?: number, deflicker?: boolean, blur?: number,
  *   slow?: 'flow' | 'blend' | null, speed?: number, curve?: readonly (readonly [number, number])[] | null }} Treat
  */
 
@@ -40,9 +40,9 @@ export const framesTreated = (t) => Boolean(t && (t.deflicker || t.blur || t.slo
 export function treatName(t) {
   if (!t) return '';
   const denoise = amount(t.denoise), blur = amount(t.blur);
-  if (t.steady && !denoise && !framesTreated(t)) return steadyName(t.steady);
+  if (t.steady && !t.enhance && !denoise && !framesTreated(t)) return steadyName(t.steady);
   return [
-    ...(t.steady ? [`steady ${steadyName(t.steady)}`] : []), ...(denoise ? [`denoise ${denoise}`] : []), ...(t.deflicker ? ['deflicker'] : []),
+    ...(t.enhance ? [`enhance ${t.enhance}`] : []), ...(t.steady ? [`steady ${steadyName(t.steady)}`] : []), ...(denoise ? [`denoise ${denoise}`] : []), ...(t.deflicker ? ['deflicker'] : []),
     ...(blur ? [`blur ${blur}`] : []), ...(t.slow ? [`slow ${t.slow}`] : []),
     /* how fast it plays says nothing to a clip neither smeared nor given frames */
     ...(!blur && !t.slow ? [] : t.curve?.length ? [`curve ${t.curve.map(([s, v]) => `${s} ${v}`).join(', ')}`] : (t.speed ?? 1) !== 1 ? [`speed ${t.speed}`] : []),

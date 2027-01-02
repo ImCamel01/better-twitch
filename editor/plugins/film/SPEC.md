@@ -177,6 +177,8 @@ where, and CSS that says how each looks. A page draws a shot.
     color has a finish of its own, by the layer's number (`--of-grain-2`), which goes where the layer works and is out
     when it is.
   - A video clip's picture can be mended before its LUTs and any other CSS, each when said, in this order.
+    `--of-enhance: better | faster` draws a soft or low-quality picture sharper by AI, at 1080 lines at most (a bigger
+    picture, an HDR one and one with transparency are left as they are): minutes of work on most computers.
     `--of-denoise` (1–100) takes its noise out: 25 a little, 50 as a rule, 85 strongly. `--of-stabilize` steadies it
     (below). `--of-deflicker: on` evens a light that flickers (a lamp's, a screen's, a time lapse's), by bands down the
     picture; a light that changes and stays is left. `--of-slow-motion` gives a clip that plays slower than it was shot

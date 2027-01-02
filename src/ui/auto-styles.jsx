@@ -78,6 +78,7 @@ function Guide({ guide: g, set }) {
     {Line('Captions', <><select aria-label="Caption style" value={c.style} onChange={(e) => cap({ style: e.target.value })}><option value="auto">Your usual</option><option value="off">No captions</option>{PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
       {!['off', 'auto'].includes(c.style) && <>with <Num value={c.words} min={1} max={8} label="Words at a time" onChange={(v) => cap({ words: v })} /> words at a time, <select aria-label="Where the captions are" value={place(c.y)} onChange={(e) => cap({ y: e.target.value === '' ? null : Number(e.target.value) })}>{PLACES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></>}</>)}
     {Line('Text on top', <>{onOff('text', 'Use text on top')}{g.text ? Words('hook') : <span className="dim">No text on top</span>}</>)}
+    {Line('Motion graphics', <>{onOff('graphics', 'Add a motion graphic')}<span className="dim">{g.graphics ? 'At most one a clip, where it helps. Takes about a minute more for each, and more of your AI plan' : 'None'}</span></>)}
     {Line('Moments', Words('moments'))}
     {Line('Ending', Words('ending'))}
   </div>;

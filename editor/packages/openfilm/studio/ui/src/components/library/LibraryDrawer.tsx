@@ -40,7 +40,7 @@ import { useSavedLooks } from '@/lib/saved-looks';
 import { ShareIcon } from '../ShareIcon';
 import { arrangedCategories } from '@/lib/library-categories';
 import { PLAIN } from '@/lib/plain-picture';
-import { isClipMotion } from '@/lib/library';
+import { isClipMotion, smallFilter } from '@/lib/library';
 import { usePart } from '@/studio/parts';
 import { hideItems, setPackName, useHiddenItems, useLibraryArrangement, usePackNames } from './arrangement';
 import { Tooltip } from '../Tooltip';
@@ -1565,7 +1565,7 @@ export function Card({ item, lang, picked, kept, square, here, hover, previewing
     >
       <div className={`relative overflow-hidden rounded-md bg-[var(--bg-field)] ${square ? 'aspect-square' : 'aspect-video'} ${picked ? 'ring-2 ring-[var(--accent)]' : 'ring-1 ring-transparent group-hover:ring-[var(--text-faint)]'}`}>
         {item.kind === 'look'
-          ? <img src={item.sample ? libraryUrl(item.sample) : PLAIN} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" style={{ filter: item.filter }} />
+          ? <img src={item.sample ? libraryUrl(item.sample) : PLAIN} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" style={{ filter: smallFilter(item.filter) }} />
           /* a recording of the Community's media: no picture of its own */
           : item.kind === 'file' && item.media === 'audio' ? <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><AudioLines size={22} aria-hidden /></span>
           /* a sticker whole in its square card (a wide one is not cut at its ends); loaded as it comes into view */

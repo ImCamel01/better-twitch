@@ -53,7 +53,7 @@ function You({ m }) {
     {m.about?.map((x, i) => <span key={`a${i}`}><Scissors size={13} /><b>{x}</b></span>)}{m.files?.map((x, i) => <span key={i}><Paperclip size={13} /><b>{x}</b></span>)}</div>}</div>;
 }
 
-export function Assistant({ project, say, chat, setChat, ready, empty, busy, picked, onStatus, onChanged, onBusy }) {
+export function Assistant({ project, say, ask, onAsked, chat, setChat, ready, empty, busy, picked, onStatus, onChanged, onBusy }) {
   const { go, settings, setSettings } = useApp();
   const [text, setText] = useState(''), [files, setFiles] = useState([]), [turn, setTurn] = useState(null), [old, setOld] = useState(null), [media, setMedia] = useState([]), [at, setAt] = useState(null), [over, setOver] = useState(false);
   // What is picked on the timeline comes along once. After it was sent, or taken off, it is no longer shown until something else is picked.
@@ -83,6 +83,8 @@ export function Assistant({ project, say, chat, setChat, ready, empty, busy, pic
   };
   // The words a project was made from ("Or say what to make") are its first message. Once, also when this page is drawn again.
   useEffect(() => { if (ready && say && !chat.length && !begun.has(project)) { begun.add(project); send(say); } }, [project, ready, say]);
+  // Asked for in another panel, such as Motion graphics.
+  useEffect(() => { if (ready && ask) { onAsked(); send(ask); } }, [ready, ask]);
   const undo = async () => { try { setChat(await call('clipEditorUndoChat', project)); onStatus({ text: 'Undone.' }); onChanged(); } catch (e) { onStatus({ text: e.message, bad: true }); } };
   const plan = async (yes) => { try { setChat(await call('clipEditorPlan', project, yes)); onChanged(); } catch (e) { onStatus({ text: e.message, bad: true }); } };
   const bad = (e) => onStatus({ text: e.message, bad: true });

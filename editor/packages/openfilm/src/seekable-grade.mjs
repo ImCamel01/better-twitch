@@ -1,6 +1,7 @@
 // A master grade keeps the software encoder and the original 16-bit RGB / LUT filters.
 // Choose a hardware decoder only when this file arrives at those filters unchanged.
 import { execFile } from 'node:child_process';
+import { demuxTimeBase } from './media-tools.mjs';
 
 const FRAMES = 8;
 /** @typedef {{ input: string[], download: string }} GradeDecoder */
@@ -27,11 +28,11 @@ export function gradeSource(stream) {
  * process, avoiding a second transfer of nearly 400 MB through a pipe for a UHD sample.
  * @param {string} file @param {GradeSource} source @param {number} from @param {string} rgb
  * @param {GradeDecoder | null} decoder @param {AbortSignal} [signal] @returns {Promise<Sample | null>} */
-function sample(file, source, from, rgb, decoder, signal) {
-  if (signal?.aborted) return Promise.resolve(null);
+async function sample(file, source, from, rgb, decoder, signal) {
+  if (signal?.aborted) return null;
   const args = ['-hide_banner', '-nostdin', '-nostats', '-benchmark', '-xerror', ...(decoder?.input ?? []),
     ...(from ? ['-ss', String(from)] : []), '-i', file, '-map', '0:v:0', '-an', '-sn', '-dn',
-    '-fps_mode', 'passthrough', '-enc_time_base', 'demux', '-vf', decoder ? decoder.download + ',' + rgb : rgb,
+    '-fps_mode', 'passthrough', '-enc_time_base', await demuxTimeBase(), '-vf', decoder ? decoder.download + ',' + rgb : rgb,
     '-frames:v', String(FRAMES), '-threads:v', '1', '-f', 'framehash', '-hash', 'murmur3', 'pipe:1'];
   return new Promise(resolve => {
     execFile('ffmpeg', args, { signal, timeout: 3500, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 256 * 1024 },

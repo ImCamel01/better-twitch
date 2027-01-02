@@ -1,7 +1,8 @@
 // @ts-check
 // The export clock is global. Only a bounded window of animation samples,
 // overlay pixels and source readers exists at once, independent of film length.
-import { readFile, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { composes } from 'openfilm/kernel/compose';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
@@ -10,10 +11,11 @@ import { composeFootage, gradeTables, metalFootage, metalSource } from 'openfilm
 import { fileOf } from 'openfilm/kernel/media-links';
 import { learnedLook, lookKind, looksDir } from './browser-color.mjs';
 import { kindOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { cubeOf, filterLook } from './filter-table.mjs';
 import { encoderWait } from './encoder-wait.mjs';
 import { metalLayers, metalWindows } from './metal-layers.mjs';
 import { PHOTO, colorKey, drawable, metalPlan } from './metal.mjs';
-import { EMPTY_PAGE_FRAME, needsStage } from './metal-pages.mjs';
+import { EMPTY_PAGE_FRAME, STILL_TITLE, needsStage } from './metal-pages.mjs';
 import { CHUNK_SECONDS, chunkFrames } from './render-resume.mjs';
 import { watchPagePlanning } from './host.mjs';
 
@@ -40,7 +42,7 @@ export function pageFilm(text) {
 export async function pageBehavior(path, signal, cssClock = false, surface = false) {
   try {
     const info = await stat(path);
-    if (!info.isFile() || info.size > 128 * 1024) return 'moving';
+    if (!info.isFile() || info.size > 1024 * 1024) return 'moving';
     const text = await readFile(path, { encoding: 'utf8', signal });
     // The isolated tab cannot draw these. Avoid opening it and then paying
     // for a second seek on the regular stage for every second of a long page.
@@ -52,7 +54,8 @@ export async function pageBehavior(path, signal, cssClock = false, surface = fal
     const [open, close] = tags;
     if (tags.length !== 2 || open[0].startsWith('</') || close[0].toLowerCase() !== '</script>') return 'moving';
     const body = text.slice(open.index + open[0].length, close.index);
-    if (!EMPTY_PAGE_FRAME.test(body) || /\bon[a-z]+\s*=|<meta\b[^>]*http-equiv|<(?:canvas|svg|img|link)\b/i.test(text)) return 'moving';
+    const title = STILL_TITLE.test(body);
+    if (!(title || EMPTY_PAGE_FRAME.test(body)) || /\bon[a-z]+\s*=|<meta\b[^>]*http-equiv|<(?:canvas|svg|img|link)\b/i.test(text)) return 'moving';
     if (cssClock && /@keyframes|\banimation[-\w]*\s*:/i.test(text)) {
       return /\b(?:url|image-set|paint)\s*\(|@import|\btransition[-\w]*\s*:/i.test(text) ? 'moving' : 'css';
     }
@@ -70,6 +73,21 @@ export async function pageInk(path, signal) {
   if (!found || !EMPTY_PAGE_FRAME.test(found[2].replace(/\/\*[^*]*\*\//g, ''))) return null;
   const hex = found[1].toLowerCase();
   return hex.length === 4 ? '#' + [...hex.slice(1)].map(c => c + c).join('') : hex;
+}
+
+/** A filter of the library over what is under it, as the compositor takes it: its colors as a table, kept beside the
+ * browser's looks, and how crisp it makes the picture. Null for one that says anything else. @param {string} css */
+export async function overTable(css) {
+  try {
+    const { color, crisp } = filterLook(css), file = join(looksDir(), `over-${createHash('sha256').update(css).digest('hex').slice(0, 32)}.cube`);
+    if (!await stat(file).catch(() => null)) {
+      const part = `${file}.${process.pid}-${Math.random().toString(36).slice(2)}`;
+      await mkdir(looksDir(), { recursive: true });
+      await writeFile(part, cubeOf(color));
+      await rename(part, file);
+    }
+    return { table: file, crisp };
+  } catch { return null; }
 }
 
 /** Sweep exact active intervals once. Coalesce cuts that use the same renderer.
@@ -113,7 +131,9 @@ export function metalChunks(clips, first, last, fps, gpuLimit = 0, videos = 3, l
     const pictures = layers.filter(c => c.kind === 'video' || c.kind === 'still' || c.kind === 'flat');
     const behind = pages.some(p => pictures.some(v => p.track >= v.track));
     const moving = pages.some(p => p.moving);
-    const browser = !layers.length || video.length > videos || pictures.length > 16 || behind || layers.some(c => c.blocked) || (!pictures.length && moving);
+    // A filter over some of the pages and under others has no place before or after them all.
+    const between = layers.some(c => c.kind === 'over' && pages.some(p => p.track > c.track) && pages.some(p => p.track <= c.track));
+    const browser = between || !layers.length || video.length > videos || pictures.length > 16 || behind || layers.some(c => c.blocked) || (!pictures.length && moving);
     const mode = browser ? 'browser' : moving ? 'motion' : 'metal';
     if (browser) browserFrames += end - start;
     else if (moving) movingFrames += end - start;
@@ -165,8 +185,8 @@ export async function planMetal(context, whole = false, cuda = false) {
   const { film, site, root, entry } = probe;
   // Two compositors draw looks: the Mac's own, and the one for any graphics chip.
   const portable = composes(), compositor = portable || (process.platform === 'darwin' && process.arch === 'arm64');
-  const captions = whole || compositor, looks = compositor && !whole;
-  const found = await watchPagePlanning(film.page, metalWindows(film.page, first, last, fps, end, captions, looks, looks, context.live));
+  const captions = whole || compositor, looks = compositor && !whole, overs = looks && !portable;
+  const found = await watchPagePlanning(film.page, metalWindows(film.page, first, last, fps, end, captions, looks, looks, context.live, overs));
   signal?.throwIfAborted();
   if (!found || site.usedExternal() || film.problems.length || film.externalRequests.size) return null;
   const windows = found.map(({ tried: _, fills: __, ...window }) => window);
@@ -181,10 +201,16 @@ export async function planMetal(context, whole = false, cuda = false) {
   // A look the compositor does not know keeps its clip's own frames in the browser, not the whole part they are in.
   /** @type {Clip[]} */
   const clips = found.map(({ tried, fills: _, ...c }) => inks.has(c.id) ? { ...c, kind: 'flat', moving: false }
-    : tried === null || tried?.some(layer => !drawable(layer, context.scale, context.size)) ? { ...c, blocked: true } : c);
+    : tried === null || tried?.some(layer => !drawable(layer, context.scale, context.size) || (portable && /crisp/.test(layer.look?.filter ?? ''))) ? { ...c, blocked: true } : c);
   // Windows cannot mix native and browser windows yet. A blocked layer (e.g.
   // a held JPEG) already rules it out before we reopen any network footage.
   if (whole && clips.some(c => c.kind !== 'sound' && (c.blocked || c.moving || !['video', 'page', 'captions'].includes(c.kind)))) return null;
+  /** @type {Map<string, { table: string, crisp: { reach: number, gain: number } | null }>} What each filter over the others does. */
+  const over = new Map();
+  for (const c of clips) if (c.over && !c.blocked) {
+    const made = over.get(c.over) ?? await overTable(c.over);
+    if (made) over.set(c.over, made); else c.blocked = true;
+  }
   /** @type {Map<string,Clip[]>} */
   const sources = new Map();
   /** @type {Map<string, string>} */
@@ -198,7 +224,7 @@ export async function planMetal(context, whole = false, cuda = false) {
   /** @type {Map<string, number>} When the first picture comes of footage whose sound is there before it, in microseconds. */
   const late = new Map();
   for (const c of clips) {
-    if (c.kind === 'sound' || c.kind === 'captions' || c.kind === 'flat') continue;
+    if (c.kind === 'sound' || c.kind === 'captions' || c.kind === 'flat' || c.kind === 'over') continue;
     if (looks && c.kind === 'still') {
       const file = fileOf(root, entry, srcHref(c.src));
       const phone = /\.hei[cf]$/i.test(file);
@@ -309,20 +335,20 @@ export async function planMetal(context, whole = false, cuda = false) {
   // Avoid paying for many tiny native jobs sandwiched between browser frames.
   if (!native.length || (native.length < chunks.length &&
     native.reduce((n,c) => n + c.b - c.a, 0) < Math.max(fps / 2, native.length * fps / 5))) return null;
-  return { chunks, context, looks, heic, colors, inks, late, luts, gpuLimit, cuda709: cuda709 && chunks.every(c => c.files.size > 0),
-    expected: { first, last, windows, cssPaths: [...cssPaths], looks, live: context.live, flat: [...inks.keys()] } };
+  return { chunks, context, looks, overs, over, heic, colors, inks, late, luts, gpuLimit, cuda709: cuda709 && chunks.every(c => c.files.size > 0),
+    expected: { first, last, windows, cssPaths: [...cssPaths], looks, live: context.live, overs, flat: [...inks.keys(), ...new Set(clips.filter(c => c.over).map(c => c.id))] } };
 }
 
-/** @param {{context: Context, looks: boolean, heic: Map<string, string>, colors: Colors, inks: Map<string, string>, late: Map<string, number>}} metal
+/** @param {{context: Context, looks: boolean, overs: boolean, over: Map<string, { table: string, crisp: { reach: number, gain: number } | null }>, heic: Map<string, string>, colors: Colors, inks: Map<string, string>, late: Map<string, number>}} metal
  * @param {Window} c @param {AbortSignal} signal */
-export async function sampleMetal({ context, looks, heic, colors, inks, late }, c, signal) {
+export async function sampleMetal({ context, looks, overs, over, heic, colors, inks, late }, c, signal) {
   const { probe, fps, end, plain, size, scale } = context;
   const { film, root, entry } = probe;
   signal.throwIfAborted();
-  const layers = await watchPagePlanning(film.page, metalLayers(film.page, c.b - c.a, fps, end, c.a, c.pages, looks, [...inks.keys()], context.live));
+  const layers = await watchPagePlanning(film.page, metalLayers(film.page, c.b - c.a, fps, end, c.a, c.pages, looks, [...inks.keys()], context.live, overs));
   signal.throwIfAborted();
   if (!layers || layers.frames.length !== c.b - c.a || layers.overlay !== c.pages) return null;
-  const plan = metalPlan(layers.frames, root, entry, plain, fps, scale, looks ? { size, heic, colors, inks, late, ground: layers.ground } : undefined);
+  const plan = metalPlan(layers.frames, root, entry, plain, fps, scale, looks ? { size, heic, colors, inks, late, overs: over, ground: layers.ground } : undefined);
   if (!plan || (!plan.movies.length && !plan.stills && !layers.overlay)) return null;
   return { ...plan, width: size.w, height: size.h };
 }

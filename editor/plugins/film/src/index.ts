@@ -96,7 +96,16 @@ export type CutoutResult = {
   bytes?: number; received?: number; png?: string; id?: string; spec?: CutoutSpec;
   path?: string; phase?: 'analyze' | 'inpaint' | 'render';
 };
+/** AI enhance: the finer way or the quicker one, and what the host says of it (server/enhance.mjs). */
+export type EnhanceWay = 'better' | 'faster';
+export type EnhanceResult = {
+  problem?: 'big' | 'hdr' | 'alpha' | 'unreadable' | 'no-chip'; seconds?: Record<EnhanceWay, number | null>;
+  token?: string; running?: boolean; progress?: number; key?: string; error?: string;
+};
 export const filmApi = {
+  enhance: (id: string, request: { action: 'estimate'; src: string; from: number; to: number } | { action: 'preview'; src: string; from: number; to: number; way: EnhanceWay } |
+    { action: 'stop'; src: string; but?: EnhanceWay; at?: number } | { action: 'status' | 'cancel'; token: string }) =>
+    film().post<EnhanceResult>(`${p(id)}/enhance`, request),
   cutout: (id: string, request: { action: 'start' | 'preview'; spec: CutoutSpec } |
     { action: 'erase'; id: string; spec: CutoutSpec; reference?: number; strokes?: EraseStroke[] } |
     { action: 'status' | 'cancel'; token: string } | { action: 'read'; id: string; frame?: number }) =>

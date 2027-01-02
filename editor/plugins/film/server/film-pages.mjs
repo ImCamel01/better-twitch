@@ -15,7 +15,7 @@ import { clipKind } from 'openfilm/kernel/media-kind';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { readPrefs } from 'openfilm/kernel/server/prefs';
 import { dragProxy, partsProxy, readyProxy, undecodable } from 'openfilm/kernel/server/proxies';
-import { gradedCopy, gradeSoon, madeCopy, preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
+import { gradedCopy, gradeSoon, enhancesUnwanted, gradeUnwanted, madeCopy, preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
 import { isPreviewKey, previewDir } from './preview-cache.mjs';
 
 const BRIDGE = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
@@ -99,7 +99,9 @@ export function pageSource({ editorOrigin, policy }) {
         return copy;
       },
       /* a video graded by LUTs or treated (steadied, its noise out…): its copy begun in the project's cache, the preview playing it as it is meanwhile */
-      grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time, /** @type {import('../lib/film-doc.mjs').Treat | null | undefined} */ treat) => {
+      grade: (/** @type {string} */ file, /** @type {string[]} */ luts, /** @type {[number, number] | null} */ time, /** @type {import('../lib/film-doc.mjs').Treat | null | undefined} */ treat, /** @type {boolean | undefined} */ unwanted) => {
+        if (unwanted && !file) { enhancesUnwanted(root); return null; }
+        if (unwanted) { gradeUnwanted(file, luts, root, time, treat ?? null); return null; }
         const { proxies } = readPrefs();
         return gradeSoon(file, luts, root, time, treat ?? null, proxies.on ? proxies.height : 0);
       },

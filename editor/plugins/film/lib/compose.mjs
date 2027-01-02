@@ -68,7 +68,7 @@ export async function warmMain10(file, signal) {
  * @typedef {{ id: string, kind: 'video' | 'still' | 'page', track: number, order: number, at: number, clockAt?: number, end: number,
  *   file: string | null, from: number, speed: number, box: { x: number, y: number, w: number, h: number }, own: { w: number, h: number },
  *   fit: string, position: [Offset, Offset] | null, filter: string | null, why: string[], look: { kind: Kind, cube: string } | null,
- *   cudaSource?: boolean, cudaResident?: boolean,
+ *   changes?: boolean, cudaSource?: boolean, cudaResident?: boolean,
  *   packetClock?: import('./rate.mjs').PacketClock, regularAVC?: boolean, p010Turn?: Turn, nv12?: boolean, pixelSizeVerified?: boolean, repeatsCaptureFrames?: boolean, shown?: { kind: Kind, cube: string } | null, played?: { kind: Kind, cube: string } | null, motion?: Motion | null }} Layer
  *   a picture clip that is drawn; one that is composed here has a `look` (and no `why`). Footage a render's browser is
  *   given as a copy it shows as it is (seekable.mjs asIsCopies) has that copy's look too (`shown`): checked in the look
@@ -142,6 +142,7 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: b
       /* a finish a rule of the film or its keyframes give it; one of its own is among its style's effects */
       FINISH.some((name) => Number(css.getPropertyValue(`--of-${name}`))) && 'finish',
       /--(of|fx)-/.test(String(c.row?.style ?? '').replace(/--of-lut\s*:[^;]*;?/g, '')) && 'effect',
+      /** @type {any} */ (window).__filmEditor?.stage?.colorOf?.(c)?.crisp && 'finish',
     ].filter(Boolean);
     const span = spans.get(c.id);
     /* a picture that only moves (MOVES): its own animations' active stretches on its time, in ms (null: no end), each
@@ -392,7 +393,11 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     const layer = { id: f.id, kind: f.kind, track: f.track, order: f.order, at: f.at, clockAt: f.clockAt, end: f.end, file: null, from: 0, speed: 1,
       box: { x: f.rect[0], y: f.rect[1], w: f.rect[2], h: f.rect[3] }, own: { w: f.w, h: f.h }, fit: f.fit, position: positionOf(f.position),
       filter: lookFilter(f.filter), why: [...f.why], look: null };
-    if (f.kind === 'page') return { f, row, layer };
+    if (f.kind === 'page') {
+      // One that works on what is under it: drawn alone and laid over the footage, it would change nothing.
+      layer.changes = layer.why.some((w) => w === 'backdrop-filter' || w === 'blend');
+      return { f, row, layer };
+    }
     if (f.track < lastCaption) layer.why.push('a caption behind the footage');
     try {
       const href = srcHref(row.src);
@@ -450,7 +455,7 @@ export async function composeLayers(film, { root, entry, browser, renderer = '',
     const candidates = [];
     for (const item of prepared) {
       if (!item || (item.layer.kind === 'video' && !(item.key && streams.get(item.key)))) continue;
-      if (item.layer.kind !== 'page' && !item.eligible) blockers.push(item.layer);
+      if (item.layer.kind === 'page' ? item.layer.changes : !item.eligible) blockers.push(item.layer);
       else if (process.platform === 'win32') candidates.push(item.layer);
     }
     for (const span of backdropConflicts(candidates)) blockers.push(span);
@@ -670,7 +675,7 @@ export function composable(film, t) {
   const on = onAt(film, t);
   let footage = 0;
   for (const l of on) {
-    if (l.kind === 'page') { if (footage) return false; continue; }
+    if (l.kind === 'page') { if (footage || l.changes) return false; continue; }
     // Leave one input for the composited pages and captions, including a caption without a page clip.
     footage++;
     if (!l.look || footage >= COMPOSE_INPUTS) return false;

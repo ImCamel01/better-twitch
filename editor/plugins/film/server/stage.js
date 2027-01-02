@@ -1878,7 +1878,7 @@
     async captionDraft({ src, text }) { await editor()?.captionDraft?.(String(src), typeof text === 'string' ? text : null); return true; },
     vision({ id }) { return hooks()?.vision?.(id) ?? { phase: 'idle' }; },
     /** Where video clip `id`'s processed copy stands (its grade, its steadying): timeline.mjs stage.processed. */
-    processed({ id }) { return hooks()?.processed?.(id) ?? null; },
+    processed({ id, again }) { return hooks()?.processed?.(id, again) ?? null; },
     visionPreview(args) { hooks()?.visionPreview?.(args); },
     async visionClear() { await hooks()?.visionClear?.(); return true; },
     visionRetry({ id }) { hooks()?.visionRetry?.(id); },

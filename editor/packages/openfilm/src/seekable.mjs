@@ -42,7 +42,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { parseFfprobeJson } from './ffprobe-json.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { lstat, open, rename, rm, statfs, unlink } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
@@ -53,12 +53,13 @@ import { colorCodes, colorTagsOf, legacyMpegTarget, playbackColor, playbackColor
 import { developedCopy } from './macos-camera.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
-import { ffmpeg, hash, kill, outDir, renameWithRetry } from './media-tools.mjs';
+import { demuxTimeBase, ffmpeg, hash, kill, outDir, renameWithRetry } from './media-tools.mjs';
 import { gradeDevice, nativeGrade } from './native-grade.mjs';
 import { plainTrack } from './open-gop.mjs';
 export { gradeDevice, runNativeComposite } from './native-grade.mjs';
 import { orientation } from './native-grade-check.mjs';
 export { table as packDisplayCube } from './native-grade-check.mjs';
+import { ENHANCE_VERSION, enhanceFacts, enhancePart, enhanceWay } from './enhance.mjs';
 import { gradeDecoder, gradeSource } from './seekable-grade.mjs';
 import { STEADY_VERSION, motionOf, steadyFilter, steadyName, steadyPlan } from './stabilize.mjs';
 import { TREAT_VERSION, denoiseFilter, framesTreated, timesFilter, treatFrames, treatName } from './treat.mjs';
@@ -743,7 +744,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     /* cancelled a moment before this encoder: none is started */
     if (signal?.aborted) throw new Error('cancelled');
     const copied = coding[0] === '-c' && coding[1] === 'copy';
-    const run = ffmpeg([...input, '-map', '0:v:0', '-an', '-sn', '-dn', ...(copied ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', need.ticks ? `1:${need.ticks}` : 'demux']), ...coding, target], where);
+    const run = ffmpeg([...input, '-map', '0:v:0', '-an', '-sn', '-dn', ...(copied ? [] : ['-fps_mode', 'passthrough', '-enc_time_base', need.ticks ? `1:${need.ticks}` : await demuxTimeBase()]), ...coding, target], where);
     /* its whole tree: an ffmpeg that is a shim (Windows' package managers) runs the real one as its child */
     const stop = () => kill(run.proc);
     signal?.addEventListener('abort', stop, { once: true });
@@ -1100,7 +1101,7 @@ function treatKey(treat) {
   const name = treatName(treat);
   if (!name || !treat) return '';
   if (treat.steady && name === steadyName(treat.steady)) return `\0steady${STEADY_VERSION} ${name}`;
-  return `\0treat${TREAT_VERSION}${treat.steady ? ` steady${STEADY_VERSION}` : ''} ${name}`;
+  return `\0treat${TREAT_VERSION}${treat.enhance ? ` enhance${ENHANCE_VERSION}` : ''}${treat.steady ? ` steady${STEADY_VERSION}` : ''} ${name}`;
 }
 
 /** @param {Grade} grade @param {boolean} fine */
@@ -1407,6 +1408,55 @@ export async function planGradeDelivery(grade, root, { size, fps, from, count, e
   };
 }
 
+/** The file's name its enhanced parts begin with. @param {string} file @param {string} revision @param {import('./enhance.mjs').Enhance} way */
+const enhancedName = (file, revision, way) => `ai-${createHash('sha1').update(`${ENHANCE_VERSION}\0${file}\0${revision}\0${way}`).digest('hex').slice(0, 16)}`;
+
+/**
+ * The part `range` of `file` drawn sharper by AI (enhance.mjs), kept in `dir` by the file's version: made once, whatever
+ * is then done to its color, and a clip cut in two or made shorter plays the part that is there. The file, and the
+ * second of the video it starts at; null when this video can't be enhanced (it then plays as it is).
+ * @param {string} file @param {{ from: number, to: number } | null} range @param {import('./enhance.mjs').Enhance} way @param {string} dir
+ * @param {AbortSignal} [signal] @param {(v: number) => void} [onProgress] @returns {Promise<{ file: string, from: number } | null>}
+ */
+async function enhancedKept(file, range, way, dir, signal, onProgress) {
+  const revision = gradeRevision(file);
+  if (!revision) throw new Error('the video cannot be read');
+  const name = enhancedName(file, revision, way), from = range?.from ?? 0, to = range?.to ?? null;
+  const use = (/** @type {string} */ path, /** @type {number} */ at) => { markUsed(path, () => sourceNote(file, statSync(file))); return { file: path, from: at }; };
+  const there = () => {
+    for (const one of readdirSync(dir)) {
+      const part = one.startsWith(name) && /-(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?|end)\.mp4$/.exec(one);
+      if (part && Number(part[1]) <= from && (part[2] === 'end' || (to !== null && Number(part[2]) >= to))) return use(join(dir, one), Number(part[1]));
+    }
+    return null;
+  };
+  const made = there();
+  if (made) return made;
+  if ((await enhanceFacts(file, signal)).problem) return null;
+  const output = join(dir, `${name}-${from}-${to ?? 'end'}.mp4`);
+  /** @type {unknown} */
+  let problem;
+  const result = await shareGrade(`enhance\0${output}`, output, signal, async (progress) => {
+    const part = `${output}.part-${process.pid}-${randomBytes(4).toString('hex')}.mp4`;
+    /* the net takes a while to begin: said to be alive until it does */
+    let beat = 0;
+    const alive = setInterval(() => progress?.(++beat), 1000);
+    try {
+      await enhancePart(file, part, way, range, { ...(signal ? { signal } : {}), onProgress });
+      if (signal?.aborted) return 'cancelled';
+      /* the video changed meanwhile: this name would say another's */
+      if (gradeRevision(file) !== revision) return 'failed';
+      await renameWithRetry(part, output, signal);
+      return 'made';
+    } catch (error) { problem = error; return signal?.aborted ? 'cancelled' : 'failed'; } finally {
+      clearInterval(alive);
+      rmSync(part, { force: true });
+    }
+  });
+  if (result === 'made') return use(output, from);
+  throw signal?.aborted ? new Error('cancelled') : problem ?? new Error('it could not be enhanced');
+}
+
 /** @param {unknown} error */
 const roomGone = (error) => /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(String(error));
 
@@ -1434,23 +1484,43 @@ function makeGraded(grade, root, { key, revision, tables, previewRatio, sourceKe
         reading = gradeNeed(grade.file, shared ? (patience ? AbortSignal.any([AbortSignal.timeout(patience), ...(signal ? [signal] : [])]) : signal) : undefined);
         if (shared) probes.set(source, reading);
       }
-      const need = await reading;
+      let need = await reading;
       if (!need && probes.get(source) === reading) probes.delete(source);
       if (signal?.aborted) return /** @type {const} */ ('cancelled');
       if (!need) return /** @type {const} */ ('failed');
       const dir = outDir(root, 'seek');
-      const range = grade.range ?? null, treat = treatName(grade.treat) ? grade.treat : null, byFrame = framesTreated(treat);
+      const treat = treatName(grade.treat) ? grade.treat : null, byFrame = framesTreated(treat), whole = grade.range ?? null;
+      /* the video its copy is made of, and the part of it: the file's own, or what AI made of it, which starts at a second of its own */
+      let played = grade.file, range = whole;
+      const enhanced = enhanceWay(treat?.enhance);
+      if (enhanced) {
+        try {
+          const ai = await enhancedKept(grade.file, whole, enhanced, dir, signal, (v) => gradeProgress.set(id, Math.max(gradeProgress.get(id) ?? 0, 0.88 * v)));
+          /* nothing else is asked of it: played as it is, and said so */
+          if (!ai && !treatName({ ...treat, enhance: undefined }) && !grade.luts.length) return /** @type {const} */ ('failed');
+          if (ai) {
+            played = ai.file;
+            if (whole) range = { from: whole.from - ai.from, to: whole.to - ai.from };
+            need = await gradeNeed(ai.file, signal);
+            if (!need) return /** @type {const} */ ('failed');
+          }
+        } catch (error) {
+          if (!signal?.aborted) process.stderr.write(`AI enhance: ${String(/** @type {any} */ (error)?.message ?? error)}\n`);
+          return signal?.aborted ? /** @type {const} */ ('cancelled') : roomGone(error) ? /** @type {const} */ ('disk-full') : /** @type {const} */ ('failed');
+        }
+      }
       /* how far along it is: its motion measured, its frames changed, the copy written, each its share of the time */
+      const begun = enhanced ? 0.88 : 0;
       const share = treat?.steady ? (byFrame ? [0.15, 0.6, 0.25] : [1 / 3, 0, 2 / 3]) : byFrame ? [0, 0.75, 0.25] : [0, 0, 1];
       const along = (/** @type {number} */ part, /** @type {number} */ v) => {
         const before = share.slice(0, part).reduce((sum, x) => sum + x, 0);
-        gradeProgress.set(id, Math.max(gradeProgress.get(id) ?? 0, Math.min(0.99, before + share[part] * Math.min(1, v))));
+        gradeProgress.set(id, Math.max(gradeProgress.get(id) ?? 0, Math.min(0.99, begun + (1 - begun) * (before + share[part] * Math.min(1, v)))));
       };
       const expected = range ? (range.to - range.from) * need.fps : (need.gradeSource?.seconds ?? 0) * need.fps;
       let frames = expected;
       const filters = treat?.denoise ? [denoiseFilter(treat.denoise)] : [];
       if (treat?.steady) {
-        const motion = await motionKept(grade.file, range, dir, signal, expected ? (n) => along(0, n / expected) : undefined);
+        const motion = await motionKept(played, range, dir, signal, expected ? (n) => along(0, n / expected) : undefined);
         if (signal?.aborted) return /** @type {const} */ ('cancelled');
         if (!motion) return /** @type {const} */ ('failed');
         frames = motion.times.length;
@@ -1469,7 +1539,7 @@ function makeGraded(grade, root, { key, revision, tables, previewRatio, sourceKe
       const luts = await stageGrade(grade, need, tables, dir);
       if (!luts) return /** @type {const} */ ('failed');
       const output = join(dir, `${key}${need.alpha ? '.webm' : '.mp4'}`);
-      const current = () => gradeKey(grade.file, grade.luts, fine, range, treat ?? null) === sourceKey;
+      const current = () => gradeKey(grade.file, grade.luts, fine, whole, treat ?? null) === sourceKey;
       let own = false;
       /** @param {(frames: number) => void} [progress] */
       const make = async (progress) => {
@@ -1485,13 +1555,13 @@ function makeGraded(grade, root, { key, revision, tables, previewRatio, sourceKe
         const copying = { ...need, luts, previewRatio };
         const written = (/** @type {number} */ all, before = 0) => (all || progress ? (/** @type {number} */ n) => { progress?.(before + n); if (all) along(2, n / all); } : undefined);
         if (!byFrame || !treat) {
-          return makeCopy(grade.file, output, { ...copying, decoder, ...(range ? { range } : {}), ...(filters.length ? { treated: filters.join(',') } : {}) }, signal, fine && !need.alpha, written(frames));
+          return makeCopy(played, output, { ...copying, decoder, ...(range ? { range } : {}), ...(filters.length ? { treated: filters.join(',') } : {}) }, signal, fine && !need.alpha, written(frames));
         }
         /* named as a copy not finished, so one a crash left goes with those (cache-sweep.mjs) */
         const middle = `${output}.part-${process.pid}-${randomBytes(4).toString('hex')}`;
         try {
-          const { times, ticks } = await treatFrames(grade.file, middle, treat, {
-            input: [...(range ? ['-ss', String(range.from), '-t', String(range.to - range.from)] : []), ...(need.reader ? ['-c:v', need.reader] : [])], from: range?.from ?? 0, fps: need.fps, filters, cwd: dir,
+          const { times, ticks } = await treatFrames(played, middle, treat, {
+            input: [...(range ? ['-ss', String(range.from), '-t', String(range.to - range.from)] : []), ...(need.reader ? ['-c:v', need.reader] : [])], from: whole?.from ?? 0, fps: need.fps, filters, cwd: dir,
             pix: need.alpha ? 'yuva420p' : need.deep ? 'yuv420p10le' : 'yuv420p', ...(need.colors ? { colors: need.colors } : {}), rgb: need.rgb, signal,
             onFrame: (n) => { progress?.(n); if (frames) along(1, n / frames); },
           });
@@ -1499,7 +1569,7 @@ function makeGraded(grade, root, { key, revision, tables, previewRatio, sourceKe
           const long = range ? range.to - range.from : (/** @type {number} */ (times.at(-1)) + 1 / need.fps);
           // treatFrames already writes limited-range samples. Do not reapply a full-range AVI conversion here.
           return await makeCopy(middle, output, { ...copying, reader: undefined, ...(need.rgb ? { matrix: 'bt709' } : {}), fps: Math.max(need.fps, times.length / long), treated: timesFilter(times, ticks), ticks,
-            ...(legacyMpegTarget(grade.file) ? { colorsOf: grade.file } : {}) }, signal, fine && !need.alpha, written(times.length, frames));
+            ...(legacyMpegTarget(played) ? { colorsOf: played } : {}) }, signal, fine && !need.alpha, written(times.length, frames));
         } catch (error) {
           return signal?.aborted ? /** @type {const} */ ('cancelled') : roomGone(error) ? /** @type {const} */ ('disk-full') : /** @type {const} */ ('failed');
         } finally {
@@ -1620,6 +1690,96 @@ const gradeFailed = new Set();
 // opening decoders and verifying their frames, even across multiple projects.
 /** @type {Map<string, () => Promise<void>>} */
 const previewJobs = new Map();
+/** Copies drawn sharper by AI take minutes: one at a time beside the others, which never wait for them. @type {Map<string, () => Promise<void>>} */
+const enhanceJobs = new Map();
+let enhancingNow = false;
+function drainEnhance() {
+  const next = enhancingNow ? null : enhanceJobs.entries().next().value;
+  if (!next) return;
+  const [id, start] = next;
+  enhanceJobs.delete(id);
+  enhancingNow = true;
+  void start().catch(() => gradeFailed.add(id)).finally(() => { enhancing.delete(id); enhancingNow = false; drainEnhance(); });
+}
+/** @typedef {{ root: string, file: string, way: string, range: { from: number, to: number } | null, asked: number, stop: AbortController }} Enhancing */
+/** @type {Map<string, Enhancing>} those being made or waiting for their turn, by their id, and when each was last asked for (ms) */
+const enhancing = new Map();
+/** Whether `a`, once made, has the part `b` plays. @param {Enhancing} a @param {Enhancing} b */
+const covers = (a, b) => a !== b && a.root === b.root && a.file === b.file && a.way === b.way && (!a.range || (b.range !== null && a.range.from <= b.range.from && b.range.to <= a.range.to));
+/** How long a copy drawn sharper that no clip wants any more is still made, ms: an edit can take the clip away for a moment, an undo bring it back. */
+const UNWANTED_MS = 5000;
+/** The same where nobody said so (its page went or was loaded again): a page asks each second, one out of sight each minute at the least. */
+const FORGOTTEN_MS = 150_000;
+/**
+ * No clip of the page wants this copy any more (an undo, a clip deleted, the other way chosen): one AI is at work on is not
+ * made to its end, unless another clip waits for a part of it.
+ * @param {string} file @param {string[]} luts @param {string} root @param {readonly number[] | null} time @param {import('./treat.mjs').Treat | null} treat
+ */
+export function gradeUnwanted(file, luts, root, time, treat) {
+  letGo(`${root}\0${gradeIdentity({ file, luts, range: gradeRange(time), treat }, false)?.key}`);
+}
+/** The same of all of a project's that no page goes on asking for. @param {string} root */
+export function enhancesUnwanted(root) { for (const [id, one] of enhancing) if (one.root === root) letGo(id); }
+/** @param {string} id */
+function letGo(id) {
+  const one = enhancing.get(id), since = Date.now();
+  if (!one) return;
+  const looking = setInterval(() => {
+    if (enhancing.get(id) !== one || one.asked > since) { clearInterval(looking); return; }
+    if (Date.now() - since < UNWANTED_MS || [...enhancing.values()].some((other) => covers(one, other) && Date.now() - other.asked < UNWANTED_MS)) return;
+    clearInterval(looking);
+    one.stop.abort();
+    if (enhanceJobs.delete(id)) enhancing.delete(id);
+  }, 1000);
+  looking.unref();
+}
+/**
+ * AI enhance turned off, or the other way chosen, while `file`'s copy is being made: it is not made to its end (one another
+ * clip still asks for begins again), and one that failed may be tried again. Told by a note in the cache: the copies are
+ * made where the pages are served, in a thread (or a program) of its own.
+ * @typedef {{ file: string, but?: string, at?: number, time: number }} EnhanceStop `but`: the way still wanted; `at`: a source second of the clip, copies of other parts go on
+ * @param {string} root @param {string} file @param {string} [but] @param {number} [at]
+ */
+export function stopEnhancing(root, file, but, at) {
+  const time = Date.now(), note = join(outDir(root, 'seek'), ENHANCE_STOPS), part = `${note}.part-${process.pid}-${randomBytes(4).toString('hex')}`;
+  try { writeFileSync(part, JSON.stringify([...enhanceStops(root).filter((s) => time - s.time < 60_000), { file, but, at, time }])); renameSync(part, note); } catch { rmSync(part, { force: true }); }
+}
+const ENHANCE_STOPS = 'enhance-stops.json';
+/** @param {string} root @returns {EnhanceStop[]} */
+const enhanceStops = (root) => { try { return JSON.parse(readFileSync(join(outDir(root, 'seek'), ENHANCE_STOPS), 'utf8')); } catch { return []; } };
+/** When such a copy was last said to be stopped (ms; 0: never). @param {string} root @param {string} file @param {string} way @param {{ from: number, to: number } | null} range */
+const enhanceStoppedAt = (root, file, way, range) => Math.max(0, ...enhanceStops(root)
+  .filter((s) => s.file === file && s.but !== way && (s.at === undefined || !range || (range.from <= s.at && s.at <= range.to))).map((s) => s.time));
+/** How long after a stop a page that has not heard of it may still ask, ms. */
+const STOP_HEARD_MS = 3000;
+/** @type {Map<string, number>} the copies AI could not make, and since when */
+const enhanceFailed = new Map();
+
+/**
+ * A few seconds of `file` (`range`) as they are and as they look enhanced `way`, side by side in one video, so a page
+ * shows both at the same moment: its key (gradedCopy).
+ * @param {string} file @param {string} root @param {{ from: number, to: number }} range @param {import('./enhance.mjs').Enhance} way
+ * @param {AbortSignal} signal @param {(v: number) => void} [onProgress]
+ */
+export async function enhancePreview(file, root, range, way, signal, onProgress) {
+  const revision = gradeRevision(file), dir = outDir(root, 'seek');
+  if (!revision) throw new Error('the video cannot be read');
+  const key = hash(Buffer.from(`${VERSION}\0${ENHANCE_VERSION}\0beside\0${file}\0${revision}\0${way}\0${range.from}-${range.to}`)), output = join(dir, `${key}.mp4`);
+  if (!existsSync(output)) {
+    const facts = await enhanceFacts(file, signal), ai = await enhancedKept(file, range, way, dir, signal, onProgress);
+    if (!ai) throw new Error('this video cannot be enhanced');
+    const part = `${output}.part-${process.pid}-${randomBytes(4).toString('hex')}.mp4`, long = String(range.to - range.from);
+    const as = (/** @type {string} */ more) => `${more}scale=${facts.w}:${facts.h}:flags=bicubic:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p,setpts=PTS-STARTPTS`;
+    const run = ffmpeg(['-ss', String(range.from), '-t', long, '-i', file, '-ss', String(range.from - ai.from), '-t', long, '-i', ai.file, '-filter_complex',
+      `[0:v]${as(facts.matrix ? '' : 'setparams=colorspace=bt709,')}[a];[1:v]${as('')}[b];[a][b]hstack=shortest=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[v]`,
+      '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-g', '30', '-movflags', '+faststart', part]);
+    const stop = () => kill(run.proc);
+    signal.addEventListener('abort', stop, { once: true });
+    try { await run.done; await renameWithRetry(part, output, signal); } finally { signal.removeEventListener('abort', stop); rmSync(part, { force: true }); }
+  }
+  markUsed(output, () => sourceNote(file, statSync(file)));
+  return key;
+}
 /** @type {Set<string>} */
 const activePreviews = new Set();
 /** How often it is looked at whether the color a preview's copy is made of is still the clip's, ms. */
@@ -1675,11 +1835,21 @@ export function gradeSoon(file, luts, root, time = null, treat = null, height = 
   const id = `${root}\0${key}`;
   const made = gradedFile(root, key);
   if (made) { markUsed(made, () => gradeNote(grade)); return { key, from: range?.from ?? 0 }; }
+  const ai = enhanceWay(treat?.enhance), jobs = ai ? enhanceJobs : previewJobs, stopped = ai ? enhanceStoppedAt(root, file, ai, range) : 0;
+  if (stopped > (enhanceFailed.get(id) ?? Infinity)) { gradeFailed.delete(id); enhanceFailed.delete(id); }
   if (gradeFailed.has(id)) return null;
-  if (!previewJobs.has(id) && !activePreviews.has(id) && !grading.has(id)) {
-    previewJobs.set(id, async () => {
+  if (Date.now() - stopped < STOP_HEARD_MS) return { making: true };
+  const known = enhancing.get(id);
+  if (known) known.asked = Date.now();
+  if (!known && !jobs.has(id) && !activePreviews.has(id) && !grading.has(id)) {
+    /* a color changed again while its copy is made: the copy is of no use any more, and the next one waits for it */
+    const stop = new AbortController(), asked = Date.now();
+    if (ai) enhancing.set(id, { root, file, way: ai, range, asked, stop });
+    const forgotten = () => { const one = enhancing.get(id); return one && Date.now() - one.asked > FORGOTTEN_MS && ![...enhancing.values()].some((other) => covers(one, other) && Date.now() - other.asked < FORGOTTEN_MS); };
+    const over = () => gradeIdentity(grade, false)?.key !== source.key || (ai && (enhanceStoppedAt(root, file, ai, range) > asked || forgotten()));
+    jobs.set(id, async () => {
       // A queued edit may have been superseded while other clips ran.
-      if (gradeIdentity(grade, false)?.key !== source.key) return;
+      if (over()) return;
       /** @type {typeof source & { sourceKey?: string, previewRatio?: number }} */
       let identity = source;
       if (key !== source.key) {
@@ -1699,20 +1869,22 @@ export function gradeSoon(file, luts, root, time = null, treat = null, height = 
       const target = root + '\0' + identity.key;
       if (gradedFile(root, identity.key) || gradeFailed.has(target)) return;
       const finish = startMediaCopy('grade', !!range);
-      /* a color changed again while its copy is made: the copy is of no use any more, and the next one waits for it */
-      const stop = new AbortController();
-      const looking = setInterval(() => { if (gradeIdentity(grade, false)?.key !== source.key) stop.abort(); }, SUPERSEDED_MS);
+      const looking = setInterval(() => { if (over()) stop.abort(); }, SUPERSEDED_MS);
       looking.unref();
+      if (stop.signal.aborted) { clearInterval(looking); return; }
       const result = await makeGraded(grade, root, identity, false, key !== source.key ? previewProbes : new Map(), stop.signal, undefined, 20_000).finally(() => clearInterval(looking));
       const copy = result === 'made' ? gradedFile(root, identity.key) : null;
       finish?.(result, copy);
       if (copy) markUsed(copy, () => gradeNote(grade));
       /* not one given up as its color changed: that one can come back (an undo) */
-      else if (result !== 'cancelled' && gradeIdentity(grade, false)?.key === source.key) gradeFailed.add(target);
+      else if (result !== 'cancelled' && gradeIdentity(grade, false)?.key === source.key) { gradeFailed.add(target); if (ai) enhanceFailed.set(target, Date.now()); }
     });
-    drainGrades();
+    if (ai) drainEnhance(); else drainGrades();
   }
-  const progress = gradeProgress.get(id);
+  let progress = gradeProgress.get(id);
+  /* cut out of one that is being made: as far along as that is */
+  const mine = progress == null ? enhancing.get(id) : undefined;
+  if (mine) for (const [other, one] of enhancing) if (covers(one, mine)) progress ??= gradeProgress.get(other);
   return progress == null ? { making: true } : { making: true, progress };
 }
 
@@ -2673,7 +2845,7 @@ function asBigAs(file, size) {
 
 /** A copy's name in the seek folder: a file's or a graded one (`-p…`: of some parts; `-fine`: a master export's;
     `-srgb`: one shown as it is), or a LUT a grade read. */
-const COPY_NAME = '(?:[0-9a-f]{12}(?:-p[0-9a-f]{8})?(?:-fine)?(?:-srgb|-sensor)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube|steady-[0-9a-f]{16}\\.cmd|motion-[0-9a-f]{16}\\.json)';
+const COPY_NAME = '(?:[0-9a-f]{12}(?:-p[0-9a-f]{8})?(?:-fine)?(?:-srgb|-sensor)?\\.(?:mp4|webm)|(?:lut|grade)-[0-9a-f]{16}\\.cube|steady-[0-9a-f]{16}\\.cmd|ai-[0-9a-f]{16}-[0-9.]+-(?:[0-9.]+|end)\\.mp4|motion-[0-9a-f]{16}\\.json)';
 const KEPT = {
   copy: new RegExp(`^${COPY_NAME}$`),
   /* a copy or a LUT while it is written (makeCopy, makeGraded, bakedGrade) */

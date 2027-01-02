@@ -5,7 +5,7 @@
 // brand: the brand it was made with, as it was then (brand.js): its logo, and an end card after the last part.
 // follow: where a filled screen looks over time (follow-path.js).
 // parts are the stretches of the clip that are kept, in order: [{ a, b, layout?, zoom?, speed? }], in clip seconds.
-// Words are [{ t, d, w, bleep? }], in clip seconds. Boxes are 0-1 fractions of the source picture.
+// Words are [{ t, d, w, bleep?, key?, who? }], in clip seconds; who: 0 talks most (voices.js). audio.game: how loud all but the voices is. Boxes are 0-1 fractions of the source picture.
 const { tidyKeys, viewAt } = require('./follow-path');
 const { FONTS, POP, beatsOf, captionLook, steps } = require('./caption-presets');
 const { tidyStamp, endSecs } = require('./brand');
@@ -21,7 +21,7 @@ const LOOK = {
   hook: { on: true, style: 'white', size: 1, y: 0.2, secs: 4 },
   captions: { on: true, style: 'pop', color: '#ffe14a', size: 1, y: 0.66, words: 3 },
   tag: { on: false, text: '', y: 0.92 },
-  audio: { level: true, bleep: 'off', mask: false },
+  audio: { level: true, bleep: 'off', mask: false, game: 1 },
 };
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -43,13 +43,15 @@ function tidyLook(e = {}) {
     game: { x: num(g.x, 0, 1, 0.5), y: num(g.y, 0, 1, 0.5), zoom: num(g.zoom, 1, 4, 1) }, frame: { y: num(f.y, 0, 1, 0.5), zoom: num(f.zoom, 1, 3, 1) },
     pip: { x: num(p.x, 0, 1, D.pip.x), y: num(p.y, 0, 1, D.pip.y), size: num(p.size, 0.2, 0.9, D.pip.size) },
     hook: { on: !!h.on, style: String(h.style), size: num(h.size, 0.5, 2, 1), y: num(h.y, 0.03, 0.97, D.hook.y), secs: num(h.secs, 0, 600, D.hook.secs) },
-    captions: { on: !!c.on, style: String(c.style), color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : D.captions.color, size: num(c.size, 0.5, 2, 1), y: num(c.y, 0.03, 0.97, D.captions.y), words: Math.round(num(c.words, 1, 8, 3)), ...(FONTS[c.font] ? { font: c.font } : {}), ...(/^#[0-9a-f]{6}$/i.test(c.text) ? { text: c.text } : {}) },
+    captions: { on: !!c.on, style: String(c.style), color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : D.captions.color, size: num(c.size, 0.5, 2, 1), y: num(c.y, 0.03, 0.97, D.captions.y), words: Math.round(num(c.words, 1, 8, 3)), ...(c.who ? { who: true } : {}), ...(FONTS[c.font] ? { font: c.font } : {}), ...(/^#[0-9a-f]{6}$/i.test(c.text) ? { text: c.text } : {}) },
     tag: { on: !!t.on, text: String(t.text || '').slice(0, 60), y: num(t.y, 0.03, 0.97, D.tag.y) },
-    audio: { level: !!a.level, bleep: pick(a.bleep, ['off', 'mute', 'bleep'], 'off'), mask: !!a.mask },
+    audio: { level: !!a.level, bleep: pick(a.bleep, ['off', 'mute', 'bleep'], 'off'), mask: !!a.mask, game: num(a.game, 0, 1, 1) },
   };
 }
 // captions.moves: [[seconds of the clip, y]], where the captions change place at a cut because no one place stays clear (framing.js).
 const tidyMoves = (list) => { const ok = (Array.isArray(list) ? list : []).filter((m) => Array.isArray(m) && m.every(Number.isFinite) && m.length === 2).slice(0, 200).map(([t, y]) => [t, clamp(y, 0.03, 0.97)]); return ok.length > 1 ? ok : null; };
+// The motion graphic over it (auto-graphics.js): { id, at, secs }, in seconds of the finished video.
+const tidyGraphic = (g) => (g && /^[\w-]{1,60}$/.test(g.id) && g.at >= 0 && g.secs > 0 ? { id: g.id, at: Number(g.at), secs: Number(g.secs) } : null);
 const MIN = 0.1; // seconds; shorter pieces are dropped
 function tidy(e = {}, duration) {
   const parts = (Array.isArray(e.parts) && e.parts.length ? e.parts : [{ a: 0, b: duration }])
@@ -57,7 +59,7 @@ function tidy(e = {}, duration) {
     .filter((p) => p.b - p.a >= MIN);
   const look = tidyLook(e), moves = tidyMoves(e.captions?.moves);
   if (moves) look.captions.moves = moves;
-  return { ...look, title: String(e.title || '').slice(0, 200), cam: tidyCam(e.cam), ...(SHAPES[e.shape] && e.shape !== '9:16' ? { shape: e.shape } : {}), ...(tidyKeys(e.follow) ? { follow: tidyKeys(e.follow) } : {}), ...(tidyStamp(e.brand) ? { brand: tidyStamp(e.brand) } : {}), parts: parts.length ? parts : [{ a: 0, b: duration, zoom: 1, speed: 1 }] };
+  return { ...look, title: String(e.title || '').slice(0, 200), cam: tidyCam(e.cam), ...(SHAPES[e.shape] && e.shape !== '9:16' ? { shape: e.shape } : {}), ...(tidyKeys(e.follow) ? { follow: tidyKeys(e.follow) } : {}), ...(tidyStamp(e.brand) ? { brand: tidyStamp(e.brand) } : {}), ...(tidyGraphic(e.graphic) ? { graphic: tidyGraphic(e.graphic) } : {}), parts: parts.length ? parts : [{ a: 0, b: duration, zoom: 1, speed: 1 }] };
 }
 const wordList = (t) => [...new Set(String(t || '').split(/[,\n]+/).map((w) => bare(w.trim()).toLowerCase()).filter(Boolean))];
 // The settings in prefs-vertical.js, as the look a new vertical starts with and the choices around it.
@@ -67,8 +69,8 @@ function prefsOf(s = {}) {
     start: s.verticalStart || 'last', autoCaptions: s.autoCaptions !== false, autoCut: !!s.cutSilence, gap: num(s.silenceGap, 0.2, 3, 0.6), size: s.verticalSize === 720 ? 720 : 1080, fps: s.verticalFps || 0,
     quality: s.encodeQuality || 'high', goal: s.verticalGoal || 0, safe: !!s.verticalSafe, bleepWords: wordList(s.bleepWords), allowWords: wordList(s.allowWords),
     look: tidyLook({ layout: s.verticalLayout, camTop: s.facecamTop, tag: given({ on: s.verticalTag }),
-      captions: given({ on: s.verticalCaptions, style: s.captionStyle, color: s.captionColor, text: s.captionText || undefined, font: s.captionFont || undefined, words: s.captionWords, size: part(s.captionSize), y: part(s.captionHeight) }),
-      hook: given({ on: s.hookOn, style: s.hookStyle, secs: s.hookSecs, size: part(s.hookSize), y: part(s.hookHeight) }), audio: given({ bleep: s.swearing, mask: s.swearStars, level: s.levelVolume }) }),
+      captions: given({ on: s.verticalCaptions, who: s.captionSpeakers || undefined, style: s.captionStyle, color: s.captionColor, text: s.captionText || undefined, font: s.captionFont || undefined, words: s.captionWords, size: part(s.captionSize), y: part(s.captionHeight) }),
+      hook: given({ on: s.hookOn, style: s.hookStyle, secs: s.hookSecs, size: part(s.hookSize), y: part(s.hookHeight) }), audio: given({ game: part(s.gameSound), bleep: s.swearing, mask: s.swearStars, level: s.levelVolume }) }),
   };
 }
 const lookOf = (e) => tidyLook(e);
@@ -150,6 +152,19 @@ const isSwear = (w) => { const b = bare(w).toLowerCase(); return mine.add.has(b)
 const bleeped = (word) => word.bleep ?? isSwear(word.w);
 const mask = (w) => { const b = bare(w); return b.length < 3 ? w : w.replace(b, b[0] + '*'.repeat(b.length - 2) + b.at(-1)); };
 
+// When nothing is to be heard: every bleeped word with a little before and after it, as a word's time is only right to about a tenth of a
+// second and its first letter would slip through. The margins are ffmpeg-skill's (c) 2026 kajisho5, MIT (src/tools/redact/spoken.rs at 79cd9ec0);
+// the one after gives way to the next word.
+function hushes(words) {
+  const out = [];
+  (words || []).forEach((w, i) => {
+    if (!w.w || !bleeped(w)) return;
+    const end = w.t + w.d, next = words[i + 1], a = Math.max(0, w.t - 0.08), b = end + (next && !bleeped(next) ? clamp(next.t - end, 0.03, 0.12) : 0.12), last = out.at(-1);
+    if (last && a <= last[1] + 0.02) last[1] = Math.max(last[1], b); else out.push([a, b]);
+  });
+  return out;
+}
+
 // Groups the kept words into what is on screen at once: [{ from, to, first, last, words: [{ i, text, from }] }], in output seconds.
 // Works on any edit; `first` and `last` point back into the word list so a line can be edited.
 function pages(e, words, tm) {
@@ -159,9 +174,9 @@ function pages(e, words, tm) {
     words.forEach((x, i) => {
       const mid = x.t + x.d / 2;
       if (!x.w || mid < p.a || mid >= p.b) return;
-      const from = Math.max(p.at, toOut(tm, p, x.t)), to = Math.min(p.at + p.len, toOut(tm, p, x.t + x.d)), prev = page?.words.at(-1);
-      if (!page || page.words.length >= per || from - prev.to > 0.7 || /[.!?…]["')]?$/.test(words[prev.i].w)) { page = { from, words: [], first: i }; const m = e.captions.moves?.findLast(([t]) => t <= mid); if (m) page.y = m[1]; out.push(page); }
-      page.words.push({ i, from, to, text: e.audio.mask && bleeped(x) ? mask(x.w) : x.w, ...(x.key === undefined ? {} : { key: x.key }) });
+      const from = Math.max(p.at, toOut(tm, p, x.t)), to = Math.min(p.at + p.len, toOut(tm, p, x.t + x.d)), prev = page?.words.at(-1), other = e.captions.who && prev && (words[prev.i].who || 0) !== (x.who || 0);
+      if (!page || other || page.words.length >= per || from - prev.to > 0.7 || /[.!?…]["')]?$/.test(words[prev.i].w)) { page = { from, words: [], first: i }; const m = e.captions.moves?.findLast(([t]) => t <= mid); if (m) page.y = m[1]; out.push(page); }
+      page.words.push({ i, from, to, text: e.audio.mask && bleeped(x) ? mask(x.w) : x.w, ...(x.key === undefined ? {} : { key: x.key }), ...(e.captions.who && x.who ? { who: x.who } : {}) });
       page.last = i;
     });
   }
@@ -181,13 +196,13 @@ function framed(parts, fps) {
 
 // The same groups for a timeline made of the whole clip: [{ t, end, words: [{ t, w }] }], in clip seconds. What the edit left out
 // is grouped too, for when it is brought back. A part's `to`: where the timeline is cut after it, when that isn't b. A caption's end may lie past its part: it stays that long over the cut.
-function clipPages(words, kept, size) {
+function clipPages(words, kept, size, who = false) {
   const parts = [...(kept?.length ? kept : [{ a: 0, b: Infinity }])].sort((x, y) => x.a - y.a), all = [];
   let end = 0;
   for (const p of parts) { if (p.a > end) all.push({ a: end, b: p.a, speed: 1 }); all.push({ ...p, speed: p.speed || 1 }); end = Math.max(end, p.to ?? p.b); }
   if (end < Infinity) all.push({ a: end, b: Infinity, speed: 1 });
   return all.flatMap((p) => {
-    const own = pages({ captions: { words: size }, audio: { mask: false } }, words, { parts: [{ ...p, at: 0, len: (p.b - p.a) / p.speed }], total: Infinity }), src = (t) => p.a + t * p.speed;
+    const own = pages({ captions: { words: size, who }, audio: { mask: false } }, words, { parts: [{ ...p, at: 0, len: (p.b - p.a) / p.speed }], total: Infinity }), src = (t) => p.a + t * p.speed;
     return own.map((x) => ({ t: src(x.from), end: src(x.to), words: x.words.map((w) => ({ t: src(w.from), w: w.text })) }));
   });
 }
@@ -215,12 +230,13 @@ function overlayRuns(e, words, tm) {
 // New text for the words first..last. Same number of words keeps every time; otherwise they share the stretch out by length.
 function retype(words, first, last, text) {
   const old = words.slice(first, last + 1), now = text.trim().split(/\s+/).filter(Boolean);
+  const said = (x) => (x.who === undefined ? {} : { who: x.who });
   let next;
-  if (now.length === old.length) next = old.map((x, i) => (x.w === now[i] ? x : { t: x.t, d: x.d, w: now[i] }));
+  if (now.length === old.length) next = old.map((x, i) => (x.w === now[i] ? x : { t: x.t, d: x.d, w: now[i], ...said(x) }));
   else {
     const from = old[0].t, to = old.at(-1).t + old.at(-1).d, weight = now.map((w) => w.length + 2), sum = weight.reduce((a, b) => a + b, 0);
     let at = from;
-    next = now.map((w, i) => { const d = ((to - from) * weight[i]) / sum, x = { t: +at.toFixed(3), d: +d.toFixed(3), w }; at += d; return x; });
+    next = now.map((w, i) => { const d = ((to - from) * weight[i]) / sum, x = { t: +at.toFixed(3), d: +d.toFixed(3), w, ...said(old[0]) }; at += d; return x; });
   }
   return [...words.slice(0, first), ...next, ...words.slice(last + 1)];
 }
@@ -263,4 +279,4 @@ function split(parts, t) {
   return i < 0 ? parts : [...parts.slice(0, i), { ...parts[i], b: t }, { ...parts[i], a: t }, ...parts.slice(i + 1)];
 }
 
-module.exports = { W, H, SHAPES, dims, LAYOUTS, NEEDS_CAM, LOOK, prefsOf, setSwears, MIN, POP, tidy, tidyCam, tidyLook, lookOf, boxes, placed, layoutOf, timing, partAtOut, toSource, toOut, bleeped, isSwear, mask, pages, clipPages, framed, state, overlayRuns, retype, tighten, stillness, split };
+module.exports = { W, H, SHAPES, dims, LAYOUTS, NEEDS_CAM, LOOK, prefsOf, setSwears, MIN, POP, tidy, tidyCam, tidyLook, lookOf, boxes, placed, layoutOf, timing, partAtOut, toSource, toOut, bleeped, hushes, isSwear, mask, pages, clipPages, framed, state, overlayRuns, retype, tighten, stillness, split };

@@ -10,6 +10,10 @@ import { handsOver } from './metal-live.mjs';
 
 // A scheduling hint only. Reuse also requires the real frame's DOM, styles, clock and loaded resources.
 export const EMPTY_PAGE_FRAME = /^\s*window\.film\s*=\s*\{\s*(?:(?:width|height|duration)\s*:\s*\d+(?:\.\d+)?\s*,\s*)*frame\s*\(\s*\w*\s*\)\s*\{\s*\}\s*,?\s*\}\s*;?\s*$/;
+/** Harvest: the script of a title the app wrote (src/main/card-look.js titlePage). It lays its words out once and then says
+ * the same at every time, so the page stands still although its frame() is not empty. Not one that was given anything that
+ * moves, waits or gets at the film around it. */
+export const STILL_TITLE = /^(?![\s\S]*\b(?:requestAnimationFrame|set(?:Timeout|Interval)|Date|performance|random|fetch|XMLHttpRequest|animate|Worker|parent|frameElement|opener|postMessage|__film\w*|import|eval|Function|addEventListener|self|globalThis)\b)(?![\s\S]*(?:\btop\s*[.[]|\bwindow\b(?!\.film = )|['\"`]video['\"`]))\s*function wrap\([\s\S]*\nfunction fitTitle\(o\) \{\n  const div = document\.querySelector\('div'\), text = div\.textContent;\n  if \(fitTitle\.was === text \|\| !text\.trim\(\)\) return;\n  fitTitle\.was = text;\n[\s\S]*\n\}\nconst fit = \(\) => fitTitle\(\{[^\n]*\}\);\nwindow\.film = \{ ready: document\.fonts\.load\([^\n]*\)\.then\(fit, fit\), frame: fit \};\s*$/;
 // What a script says when it may reach out of its page. `inspect`, which runs in the page, holds the same words.
 export const REACHES_OUT = /\b(?:parent|frameElement|opener|postMessage|__filmEditor|__filmSounds|import|eval|VideoFrame|HTMLVideoElement|captureStream)\b|(?<!\.)\btop\b|\b(?:window|self|globalThis)\.top\b|['"]video['"]/;
 /** Whether a script says that it gets at the page around its own by `top`, which the browser lets nobody watch as
@@ -116,9 +120,9 @@ function nextCaption(changes, frame) {
  * A bare no-op page with no source of change can stand until the next clip boundary. Otherwise capture every frame.
  * `open`: each frame is a picture of its own, and `observePage` watches what the pages reach for. Any script may run then,
  * from a file and beside captions too; `said` is what the caller is still to read of theirs, each once.
- * @param {{ ids: string[], host: string, empty: string, whole?: boolean, cssClock?: boolean, caption?: number, open?: boolean }} how
+ * @param {{ ids: string[], host: string, empty: string, title?: string, whole?: boolean, cssClock?: boolean, caption?: number, open?: boolean }} how
  * @returns {{ key: string | null, said?: { id: string, texts?: string[], files?: string[] }[] } | null} */
-export function inspect({ ids, host, empty, whole = false, cssClock = false, caption, open = false }) {
+export function inspect({ ids, host, empty, title, whole = false, cssClock = false, caption, open = false }) {
   if (whole) {
     if (document.getAnimations().length || document.fonts.status !== 'loaded' ||
       document.querySelector('video, canvas, img, svg, embed, object, marquee, link[rel=stylesheet], meta[http-equiv]')) return null;
@@ -147,7 +151,7 @@ export function inspect({ ids, host, empty, whole = false, cssClock = false, cap
   /** @type {[object, number][]} */
   const telling = [];
   const unsafe = /\b(?:parent|frameElement|opener|postMessage|__filmEditor|__filmSounds|import|eval|VideoFrame|HTMLVideoElement|captureStream)\b|(?<!\.)\btop\b|\b(?:window|self|globalThis)\.top\b|['"]video['"]/;
-  const still = new RegExp(empty);
+  const still = new RegExp(empty), laid = title ? new RegExp(title) : null;
   let fixed = true;
   for (const [i, clip] of active.entries()) {
     if (clip.kind !== 'page' || String(clip.id) !== ids[i] || !clip.drawn || !clip.win) return null;
@@ -160,6 +164,8 @@ export function inspect({ ids, host, empty, whole = false, cssClock = false, cap
       || doc.querySelector('video, audio, iframe, object, embed') || win.__filmEditor) return null;
     const [first, ...scripts] = [...doc.scripts];
     if (!first || first.text !== host || first.src) return null;
+    /* Harvest: a title of the app's own, its outline in a shadow tree it made itself */
+    const own = scripts.length === 1 && !scripts[0].src && !!laid?.test(scripts[0].text);
     if (open) {
       if (win.__filmMetalEdited !== false) return { key: null, said: [{ id: ids[i] }] };
       /** @type {PerformanceResourceTiming[]} */
@@ -170,15 +176,15 @@ export function inspect({ ids, host, empty, whole = false, cssClock = false, cap
         ...loaded.slice(told.get(win) ?? 0).filter(e => e.initiatorType === 'script' || /\.[cm]?js$/i.test(new URL(e.name).pathname)).map(e => e.name)];
       telling.push([win, loaded.length], .../** @type {[object, number][]} */ (more.map(s => [s, 1])));
       if (texts.length || files.length) said.push({ id: ids[i], texts, files });
-    } else if (win.__filmMetalEdited !== false || scripts.some(s => s.src || unsafe.test(s.text))) return null;
-    const scripted = scripts.length !== 1 || !still.test(scripts[0].text);
+    } else if (win.__filmMetalEdited !== false || (!own && scripts.some(s => s.src || unsafe.test(s.text)))) return null;
+    const scripted = !own && (scripts.length !== 1 || !still.test(scripts[0].text));
     if (caption !== undefined && scripted && !open) return null;
     if (scripted
       || clip.moves || clip.faded || clip.overrides?.length || frame.getAnimations().length || (!cssClock && doc.getAnimations().length)
       || doc.adoptedStyleSheets.length || doc.querySelector('canvas, img, svg, picture, link, marquee, input, textarea, select, [contenteditable], [autofocus]')) fixed = false;
     if ((whole || cssClock) && (doc.querySelector('meta[http-equiv], progress, meter, details, dialog') || win.filmHost?.frameRequested)) return null;
     for (const el of doc.querySelectorAll('*')) {
-      if (el.shadowRoot || !confined(win.getComputedStyle(el))) return null;
+      if ((el.shadowRoot && !(own && el.matches('bt-outline, section.under'))) || !confined(win.getComputedStyle(el))) return null;
       if (el.scrollTop || el.scrollLeft) fixed = false;
       for (const name of el.getAttributeNames()) if (name.startsWith('on')) {
         if (caption !== undefined && !open || unsafe.test(el.getAttribute(name) ?? '')) return null;
@@ -188,7 +194,8 @@ export function inspect({ ids, host, empty, whole = false, cssClock = false, cap
     if (fixed) {
       const css = [...doc.styleSheets].flatMap(sheet => [...sheet.cssRules].map(rule => rule.cssText));
       const markup = doc.documentElement.outerHTML;
-      const text = markup + css.join('');
+      /* a font kept in the page itself is loaded by now (document.fonts) and never changes */
+      const text = (markup + css.join('')).replace(/url\((?:"|&quot;)?data:font\/[\w;=+\/,-]*(?:"|&quot;)?\)/g, '');
       if (cssClock && /:(?:hover|active|focus|target|visited|link|any-link|has)\b|\bscript\b/i.test(css.join(''))) fixed = false;
       if (/\b(?:url|image-set|paint)\s*\(|@import|\btransition[-\w]*\s*:/i.test(text)
         || !cssClock && /@keyframes|\banimation[-\w]*\s*:/i.test(text)) fixed = false;
@@ -202,7 +209,7 @@ export function inspect({ ids, host, empty, whole = false, cssClock = false, cap
 /** @typedef {{ overlay?: string, overlays?: string[], overlayIndices?: number[] }} Overlay */
 /** @param {{browser: import('playwright-core').Browser & {unseen?:boolean}, site: {url:string, usedExternal:()=>boolean}, entry:string,
  * scale:number, fps:number, end:number, signal?:AbortSignal, measured?:import('playwright-core').Page, onCapture?:(ms:number)=>void,
- * expected?:{first:number,last:number,windows:import('./metal-layers.mjs').MetalWindow[],cssPaths?:string[],looks?:boolean,live?:boolean,flat?:string[]}}} options */
+ * expected?:{first:number,last:number,windows:import('./metal-layers.mjs').MetalWindow[],cssPaths?:string[],looks?:boolean,live?:boolean,overs?:boolean,flat?:string[]}}} options */
 export async function metalPages({ browser, site, entry, scale, fps, end, signal, expected, measured, onCapture }) {
   signal?.throwIfAborted();
   if (site.usedExternal() || !(fps > 0 && scale > 0 && end > 0)) return null;
@@ -233,7 +240,7 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
     const changes = expected?.windows.some(c => c.kind === 'captions')
       ? [...new Set(expected.windows.flatMap(c => c.changes ?? []))].sort((a, b) => a - b) : null;
     if (expected) {
-      const actual = await watchPagePlanning(tab.page, metalWindows(tab.page, expected.first, expected.last, fps, end, !!changes, expected.looks, false, expected.live));
+      const actual = await watchPagePlanning(tab.page, metalWindows(tab.page, expected.first, expected.last, fps, end, !!changes, expected.looks, false, expected.live, expected.overs));
       if (!isDeepStrictEqual(expected.windows, actual)) { await close(); signal?.throwIfAborted(); return null; }
     }
     const spans = await watchPagePlanning(tab.page, tab.page.evaluate(intervals, { photos: !!expected?.looks, flat: expected?.flat ?? [] }));
@@ -292,7 +299,7 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
         await tab.seek(t);
         const inspectFrame = async (cssClock = false) => {
           const found = await watchPagePlanning(tab.page, tab.page.evaluate(inspect,
-            { ids, host: HOST_FLAG, empty: EMPTY_PAGE_FRAME.source, cssClock, caption: changes ? next : undefined, open: over }));
+            { ids, host: HOST_FLAG, empty: EMPTY_PAGE_FRAME.source, title: STILL_TITLE.source, cssClock, caption: changes ? next : undefined, open: over }));
           for (const { id, texts, files } of found?.said ?? []) {
             if (!texts || !files || texts.some(reachesTop) || (await Promise.all(files.map(reaches))).includes(true)) outside.add(id);
           }

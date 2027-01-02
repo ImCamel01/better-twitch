@@ -1,7 +1,7 @@
 // The Clip Editor. The editor itself is a separate view with its own library, tools and timeline; the app lays it over the
 // space here, and keeps its own extras in the strip above it and the panel beside it.
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, BadgeCheck, Blend, Captions, Check, ChevronDown, Clapperboard, Ellipsis, FolderOpen, House, ExternalLink, LayoutGrid, MonitorPlay, Scissors, UserRound, LayoutPanelTop, LayoutTemplate, Laugh, Mic, Music, PanelRight, Plus, Redo2, Share, SlidersHorizontal, Sticker, Type, Undo2, WandSparkles } from 'lucide-react';
+import { AudioLines, BadgeCheck, Blend, Captions, Check, ChevronDown, Clapperboard, Ellipsis, FolderOpen, House, ExternalLink, LayoutGrid, MonitorPlay, Scissors, UserRound, LayoutPanelTop, LayoutTemplate, Laugh, Mic, Music, PanelRight, Plus, Redo2, Shapes, Share, SlidersHorizontal, Sticker, Type, Undo2, WandSparkles } from 'lucide-react';
 import { call, clockTime, useApp, useEvent } from './lib.jsx';
 import { PickClips } from './editor.jsx';
 import './editor.css';
@@ -9,11 +9,12 @@ import './clip-editor.css';
 import { InBar } from './titlebar.jsx';
 import { LayoutStage, Memes, Words } from './clip-editor-panels.jsx';
 import { Assistant } from './editor-assistant.jsx';
+import { MotionGraphics } from './motion-graphics.jsx';
 import { ExportPanel, exportWord } from './export-panel.jsx';
 
 // Down the left. The first ones open a shelf of the editor's own library; the rest are the app's.
-const TOOLS = [['media', 'Media', FolderOpen], ['captions', 'Captions', Captions], ['text', 'Text', Type], ['sound', 'Sound', AudioLines], ['music', 'Music', Music], ['effect', 'Effects', WandSparkles], ['transition', 'Transitions', Blend], ['sticker', 'Stickers', Sticker], ['filter', 'Filters', SlidersHorizontal], ['template', 'Templates', LayoutPanelTop], ['voice', 'Voice', Mic], ['memes', 'Memes', Laugh], ['layout', 'Layout', LayoutTemplate], ['brand', 'Brand', BadgeCheck], ['clips', 'Clips', Clapperboard]];
-const TABS = [['claude', 'Assistant'], ['words', 'Words']], MORE = { memes: 'Memes', brand: 'Brand', clips: 'Clips' };
+const TOOLS = [['media', 'Media', FolderOpen], ['captions', 'Captions', Captions], ['text', 'Text', Type], ['sound', 'Sound', AudioLines], ['music', 'Music', Music], ['effect', 'Effects', WandSparkles], ['transition', 'Transitions', Blend], ['sticker', 'Stickers', Sticker], ['filter', 'Filters', SlidersHorizontal], ['template', 'Templates', LayoutPanelTop], ['voice', 'Voice', Mic], ['graphics', 'Graphics', Shapes], ['memes', 'Memes', Laugh], ['layout', 'Layout', LayoutTemplate], ['brand', 'Brand', BadgeCheck], ['clips', 'Clips', Clapperboard]];
+const TABS = [['claude', 'Assistant'], ['words', 'Words']], MORE = { graphics: 'Motion graphics', memes: 'Memes', brand: 'Brand', clips: 'Clips' };
 const MORE_NAMES = { Export: 'Other export formats' };
 const BENCHES = { screening: ['Preview', MonitorPlay], cut: ['Edit', Scissors], canvas: ['Board', LayoutGrid], avatar: ['Avatar', UserRound] };
 const SIDE = [260, 620]; // how narrow and how wide the panel beside the editor gets
@@ -27,17 +28,17 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
   const [info, setInfo] = useState(null), [name, setName] = useState(''), [status, setStatus] = useState(null), [adding, setAdding] = useState(false), [working, setBusy] = useState(false);
   const [shape, setShape] = useState('wide'), [dirty, setDirty] = useState(false), [savedAt, setSavedAt] = useState(null);
   const [chat, setChat] = useState([]), [thinking, setThinking] = useState(false), [picked, setPicked] = useState({ shelf: null, bench: null, refs: [] });
-  const [side, setSide] = useState('claude'), [version, setVersion] = useState(0), [framing, setFraming] = useState(false), [exporting, setExporting] = useState(null), [panel, setPanel] = useState(false), [quietAsked, setQuietAsked] = useState(0);
+  const [side, setSide] = useState('claude'), [version, setVersion] = useState(0), [framing, setFraming] = useState(false), [exporting, setExporting] = useState(null), [panel, setPanel] = useState(false), [quietAsked, setQuietAsked] = useState(0), [ask, setAsk] = useState(null), [loud, setLoud] = useState(null);
   const [wide, setWide] = useState(() => Number(localStorage.getItem('editor-side')) || 340), [shownBeside, setShownBeside] = useState(() => localStorage.getItem('editor-side-open') !== 'no');
   const space = useRef(), turn = useRef(0), put = useRef(null), ready = !!info && info.id === project;
   const mineOut = !!exporting && exporting.id === project && ['starting', 'making', 'finishing'].includes(exporting.state), busy = working || (mineOut && 'export'), held = !!busy || !!thinking;
-  const home = from === 'auto' ? 'Auto Clipper' : 'Home', empty = ready && !info.clips.length;
+  const home = from === 'auto' ? 'Auto Clipper' : 'Home', noClip = ready && !info.clips.length, empty = noClip && info.bare;
   const open = shownBeside || panel, widen = (w) => { const n = Math.round(Math.max(SIDE[0], Math.min(SIDE[1], w))); setWide(n); localStorage.setItem('editor-side', n); };
   const showBeside = (on) => { setShownBeside(on); if (!on) setPanel(false); localStorage.setItem('editor-side-open', on ? 'yes' : 'no'); };
   const back = () => go({ view: from === 'auto' ? 'auto' : 'editor' }, true);
   const bad = (e) => { setBusy(false); setStatus({ text: e.message, bad: true }); };
   // What comes back for an edit this page is no longer about is dropped.
-  const load = (id = project) => { const mine = turn.current; return call('clipEditorOpen', id, { auto }).then((p) => { if (mine !== turn.current) return null; if (p.stale || p.id !== id) throw new Error('Another project was opened instead.'); setVersion((v) => v + 1); setInfo(p); setName(p.name); setShape(p.shape); setChat(p.chat); return p; }); };
+  const load = (id = project) => { const mine = turn.current; return call('clipEditorOpen', id, { auto }).then((p) => { if (mine !== turn.current) return null; if (p.stale || p.id !== id) throw new Error('Another project was opened instead.'); setVersion((v) => v + 1); if (p.loud) setLoud({ id: p.id, text: p.loud }); setInfo(p); setName(p.name); setShape(p.shape); setChat(p.chat); return p; }); };
 
   useEffect(() => {
     const mine = ++turn.current, here = () => mine === turn.current;
@@ -131,7 +132,7 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
         {info && <span><span className="ce-about">{[info.streamer, info.site, time(info.length ?? total)].filter(Boolean).join(' · ')} · </span><span className="ce-saved" title={savedAt ? `Last saved at ${clockTime(savedAt)}` : 'Every change is saved by itself'}>{dirty || busy === 'change' || busy === 'captions' ? 'Saving' : <><Check size={12} />Saved</>}</span></span>}
       </div>
       {picked.bench?.list.length > 1 && <div className="ce-benches" role="group" aria-label="Editors">{Object.keys(BENCHES).filter((id) => picked.bench.list.some((b) => b.id === id)).map((id) => { const [label, Icon] = BENCHES[id]; return <button key={id} title={label} disabled={thinking} aria-pressed={picked.bench.now === id} onClick={() => { setFraming(false); setPicked((p) => ({ ...p, bench: { ...p.bench, now: id } })); call('clipEditorBench', id); }}><Icon size={15} /><span>{label}</span></button>; })}</div>}
-      <label className="ce-shape" title="The shape of the video"><select aria-label="Shape" value={shape} disabled={!ready || held || empty} onChange={(e) => pickShape(e.target.value)}><option value="vertical">9:16</option><option value="wide">16:9</option><option value="square">1:1</option></select><ChevronDown size={13} /></label>
+      <label className="ce-shape" title="The shape of the video"><select aria-label="Shape" value={shape} disabled={!ready || held || noClip} onChange={(e) => pickShape(e.target.value)}><option value="vertical">9:16</option><option value="wide">16:9</option><option value="square">1:1</option></select><ChevronDown size={13} /></label>
       <button className="icon" aria-label={open ? 'Hide the side panel' : 'Show the side panel'} title={open ? 'Hide the side panel' : 'Show the side panel'} aria-pressed={open} onClick={() => showBeside(!open)}><PanelRight size={16} /></button>
       <button className="icon ce-hold" aria-label="Undo" title="Undo" disabled={!ready || thinking} onClick={() => arrow(false)}><Undo2 size={16} /></button>
       <button className="icon ce-hold" aria-label="Redo" title="Redo" disabled={!ready || thinking} onClick={() => arrow(true)}><Redo2 size={16} /></button>
@@ -140,11 +141,12 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
       <button className={`ce-export ${panel ? 'on' : framing ? '' : 'primary ce-save'}`} disabled={!ready || empty || !!working || (thinking && !mineOut)} aria-expanded={panel} title={mineOut ? 'See how far it is' : 'Make the finished video'} onClick={() => { if (!panel && !mineOut) setExporting((x) => (x && x.id === project ? null : x)); setPanel(!panel); }}><Share size={15} /><span className="num">{mineOut ? exportWord(exporting) : 'Export'}</span></button>
     </InBar>
 
-    <nav className="ce-grid" aria-label="Tools">{TOOLS.map(([id, label, Icon]) => <button key={id} disabled={!ready || held || (empty && ['layout', 'captions'].includes(id))} aria-pressed={id === 'layout' ? framing : MORE[id] ? open && !panel && side === id  : picked.shelf === id && !(open && !panel && MORE[side])} onClick={() => pickTool(id)}><Icon size={18} />{label}</button>)}</nav>
+    <nav className="ce-grid" aria-label="Tools">{TOOLS.map(([id, label, Icon]) => <button key={id} title={MORE[id]} disabled={!ready || held || (noClip && ['layout', 'captions'].includes(id))} aria-pressed={id === 'layout' ? framing : MORE[id] ? open && !panel && side === id  : picked.shelf === id && !(open && !panel && MORE[side])} onClick={() => pickTool(id)}><Icon size={18} />{label}</button>)}</nav>
 
     <div className="ce-stage">
       {!open && note}
       {ready && info.oldLook && <p className="ce-old">This project is from before they looked like their auto clip, so its captions and title can look different.<button className="tiny" disabled={held} onClick={cardLook}>Use the auto clip's look</button></p>}
+      {ready && loud?.id === project && <p className="ce-old" role="status">{loud.text}<button className="tiny" onClick={() => setLoud(null)}>OK</button></p>}
       {ready && info.missing?.map((m) => <p key={m.name} className="ce-old" role="alert"><span>The video of “{m.title}” is missing.{m.file && ` It was at ${m.file}`}</span><button className="tiny" disabled={held} onClick={() => findFile(m.name)}>Find file</button></p>)}
       {empty && <p className="ce-old">Nothing in this project yet.<button className="tiny" disabled={held} onClick={() => setAdding(true)}>Add from Library</button></p>}
       <div className="ce-space" ref={space}>{!ready && <div className="ce-cover" role="status">{trouble ? <><h2>Couldn't open {called}</h2><p>{trouble}</p><div><button className="primary ce-save" onClick={() => setTries((n) => n + 1)}>Try again</button><button onClick={back}>Back to {home}</button></div></> : <h2>Opening {called}</h2>}</div>}{framing && info?.clips[0] && <LayoutStage project={project} clip={info.clips[0].id} busy={held} follows={!!info.follows} onClose={() => setFraming(false)} onUse={async (actions, cam, login) => { if (cam && login) await call('shortCam', login, cam); setFraming(false); setShape('vertical'); change(actions.length > 1 ? 'Finding the person' : 'Making it vertical', actions); }} />}</div>
@@ -157,6 +159,7 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
       {panel && ready && <ExportPanel project={project} exporting={exporting} thinking={!!thinking || !!working} onStart={() => startExport()} onAgain={() => setExporting(null)} onCapCut={hasCapCut ? toCapCut : null} onClose={() => setPanel(false)} />}
       <div className="ce-tabs" role="tablist">{[...TABS, ...(MORE[side] ? [[side, MORE[side]]] : [])].map(([k, l]) => <button key={k} role="tab" aria-selected={side === k} onClick={() => setSide(k)}>{l}</button>)}</div>
       {side === 'words' && ready && <Words project={project} version={version} busy={held} change={change} quietAsked={quietAsked} />}
+      {side === 'graphics' && ready && <MotionGraphics project={project} version={version} busy={held} noClip={noClip} change={change} onAsk={(text) => { setAsk({ text, project }); setSide('claude'); }} />}
       {side === 'memes' && ready && <Memes busy={held} change={change} />}
       {side === 'clips' && <div className="ce-clips">
         <ul>{info?.clips.map((c, i) => <li key={`${c.id}-${i}`} title={c.title}><img src={`${base}/thumb/${c.id}`} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /><span>{c.title}</span><em>{time(c.duration)}</em></li>)}</ul>
@@ -168,7 +171,7 @@ export function ClipEditor({ project: given, auto, title, clips, from, say }) {
         {on?.stale && <button disabled={!ready || held} onClick={() => brand(on.id, 'Updating to the latest brand')}>Update to latest brand</button>}
         <button disabled={thinking} onClick={() => pickBrand('new')}>{brands.length ? 'Edit or add brands' : 'Make your first brand'}</button>
       </div>}
-      {side === 'claude' && <Assistant project={project} say={say} chat={chat} setChat={(c) => { setChat(c); setThinking(false); }} ready={ready} empty={empty} busy={!!busy} picked={picked.refs} onStatus={setStatus} onBusy={() => { setThinking(true); setFraming(false); }} onChanged={() => { setThinking(false); load().catch(() => {}); }} />}
+      {side === 'claude' && <Assistant project={project} say={say} ask={ask && ask.project === project ? ask.text : null} onAsked={() => setAsk(null)} chat={chat} setChat={(c) => { setChat(c); setThinking(false); }} ready={ready} empty={noClip} busy={!!busy} picked={picked.refs} onStatus={setStatus} onBusy={() => { setThinking(true); setFraming(false); }} onChanged={() => { setThinking(false); load().catch(() => {}); }} />}
       {open && note}
     </aside>}
 

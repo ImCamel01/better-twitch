@@ -1,6 +1,6 @@
 // Draws a caption. The one place that does: the picker's previews, the Auto Clipper's cards, the vertical editor, the saved
 // videos and the Editor's timeline (put in there by scripts/build-captions.mjs). The styles are in caption-presets.js.
-import { FONTS, POP, PRESETS, beatsOf, captionLook, inkOn, keysOf, lookFromCss, steps, wordsOf, wrap } from '../main/caption-presets.js';
+import { FONTS, POP, PRESETS, beatsOf, captionLook, inkOf, inkOn, keysOf, lookFromCss, steps, wordsOf, wrap } from '../main/caption-presets.js';
 
 const HEXED = /^#[0-9a-f]{6}$/i;
 let fonts;
@@ -51,7 +51,7 @@ export function drawCaptionLook(ctx, look, size, words, now, at) {
     r.x = align === 'left' ? cx - widest / 2 : align === 'right' ? cx + widest / 2 - r.width : cx - r.width / 2; r.top = y; y += r.high;
     return r.words.map((w, n) => ({ ...w, k: s.enter === 'one' ? active : w.k, i, px: r.px, font: r.font, weight: r.weight, big: r.big, x: r.x + w.x, base: r.top + r.high / 2 + r.px * 0.35, last: n === r.words.length - 1 }));
   });
-  const box = s.box && { ...s.box, color: s.box.color === 'tint' ? tint : s.box.color }, ink = s.box?.color === 'tint' ? inkOn(tint) : s.text;
+  const box = s.box && { ...s.box, color: s.box.color === 'tint' ? tint : s.box.color }, ink = s.box?.color === 'tint' ? inkOn(tint) : s.text, own = (w) => (s.box?.color === 'tint' ? ink : inkOf(w.who, ink));
   ctx.save();
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
   const mx = cx, my = top + h / 2, grow = s.enter === 'page' ? GROW[Math.min(now.pop, POP)] : 1;
@@ -72,7 +72,7 @@ export function drawCaptionLook(ctx, look, size, words, now, at) {
   }
   if (s.mark === 'box') { const w = all.find((x) => x.k === active); if (w) { ctx.fillStyle = tint; ctx.beginPath(); const pad = s.pad || 0.17; ctx.roundRect(w.x - w.px * pad, w.base - w.px * 0.92, w.width + w.px * pad * 2, w.px * 1.2, w.px * 0.2); ctx.fill(); } }
   const lit = (w) => (s.mark === 'box' || s.mark === 'run') ? false : s.mark === 'color' ? w.k === active || keys.includes(w.k) : s.mark === 'said' || s.mark === 'sing' ? w.k <= active : keys.includes(w.k);
-  const color = (w) => (s.mark === 'box' && w.k === active) || (s.mark === 'run' && (w.k < active || (w.k === active && part > 0.4))) ? inkOn(HEXED.test(tint) ? tint : '#ffe14a') : lit(w) && s.box?.color !== 'tint' ? tint : keys.includes(w.k) && s.mark === 'box' ? tint : ink;
+  const color = (w) => (s.mark === 'box' && w.k === active) || (s.mark === 'run' && (w.k < active || (w.k === active && part > 0.4))) ? inkOn(HEXED.test(tint) ? tint : '#ffe14a') : lit(w) && s.box?.color !== 'tint' ? tint : keys.includes(w.k) && s.mark === 'box' ? tint : own(w);
   const flat = (w) => (s.mark === 'box' && w.k === active) || (s.mark === 'run' && w.k <= active); // on its own box: no edge, no shadow
   // Each word where it is drawn at this moment: moved, faint, or only part of it said.
   const draw = (w, pen) => {
@@ -148,9 +148,10 @@ export function captionCanvas({ cue, text, words, layer, stage, region, lib }) {
     if (region != null) at.y = region;
     const ctx = canvas.getContext('2d'); let shown = '';
     return (second) => {
-      const now = stateOf(look, page, second), key = `${now.word}.${now.pop}.${now.beat}`;
+      const now = stateOf(look, page, second), key = `${now.word}.${look.enter === 'page' ? now.pop : 0}.${now.beat}`;
       if (key === shown) return false;
-      shown = key; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      shown = canvas.dataset.at = key; // said in the markup too: an export shares one picture between moments whose markup is the same
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
       drawCaptionLook(ctx, look, size, page.words, now, at);
       return true;
     };

@@ -18,7 +18,10 @@ export const LOOK_NUMBERS = 176, PLAIN_NUMBERS = 56;
  *   fills the stage behind it with: a small picture of itself, blurred, or one color, laid down by a look of its own; where the
  *   clip lies on it, and the opacity and blend the two have as one.
  * @typedef {{ movie?: number, still?: number, params?: number[], fit?: 'contain' | 'fill', look?: number, size?: Size, grade?: number,
- *   matrix?: number, behind?: Behind }} Layer Footage or a photo by its number, or only what is behind it. Plain footage says where
+ *   matrix?: number, behind?: Behind, over?: { grade: number, reach: number, gain: number, opacity: number, last: boolean } }} Layer `over`: nothing of its
+ *   own, but what is under it through a table, and crisper by `gain` of how it differs from itself blurred over `reach`; `last`, the
+ *   pages too. The Mac's compositor alone has it.
+ *   Footage or a photo by its number, or only what is behind it. Plain footage says where
  *   it goes in `params`; all else is one of the `looks`. `matrix` (709, 601, 2020): how its numbers become colors, where its file
  *   does not say. `grade`: the tables they go through then.
  * @typedef {{ width: number, height: number, frames: Layer[][], movies: Movie[], stills?: Still[], looks?: number[][], grades?: string[][],
@@ -47,7 +50,12 @@ export function drawListFault(list) {
   const asked = movies.map(() => 0);
   for (const layers of frames) {
     if (layers.length > 17) return 'layers';
-    for (const { movie, still, params, look, grade, matrix, behind } of layers) {
+    for (const { movie, still, params, look, grade, matrix, behind, over } of layers) {
+      if (over) {
+        if (!Number.isInteger(over.grade) || !among(over.grade, grades) || !(over.reach >= 0 && over.reach <= 16) || !(over.gain >= 0 && over.gain <= 8) || !(over.opacity > 0 && over.opacity <= 1)
+          || movie !== undefined || still !== undefined || params || look !== undefined || behind || draftLayer) return 'layers';
+        continue;
+      }
       if (!among(movie, movies) || !among(still, stills) || !among(look, looks) || !among(grade, grades) || !among(behind?.look, looks)) return 'layers';
       if (params && !numbers(params, PLAIN_NUMBERS)) return 'layers';
       if (matrix !== undefined && ![709, 601, 2020].includes(matrix)) return 'footage';

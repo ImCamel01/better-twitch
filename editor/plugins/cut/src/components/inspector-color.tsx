@@ -30,7 +30,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Ban, BookmarkPlus, CopyCheck, Plus, RotateCcw, X } from 'lucide-react';
 import { useLanguage, useLibraryAdded, useLibraryIndex, type useT } from 'openfilm/studio/react';
-import { PLAIN, inLibrary, libraryUrl, nameOf, setAdded, useColorPresets, type LibraryItem } from 'openfilm/studio';
+import { PLAIN, inLibrary, libraryUrl, nameOf, setAdded, smallFilter, useColorPresets, type LibraryItem } from 'openfilm/studio';
 import { declared, filterNamed, FINISH_KEYS, inLayer, packToAdd, withDeclarations, type FinishKey, type Motion } from '@openfilm/film/page';
 import {
   ADJUST_KEYS, ADJUST_RANGE, addLayer, afterDrop, clipFilter, clipLut, colorPaths, copyWrite, dropLayer, filterWrite, finishOf, freeLayer, layerNumbers, layerOff, layerStyleOf, layerWrite, lit, offWrite, LUT_FULL, lutAmountWrite, lutName, lutParts, lutWrite, orderLayers, readLut, wornPath, thenWrite, withFinish,
@@ -623,7 +623,7 @@ function FilterTile({ item, picture, name, on, onPick, onTry }: { item: LibraryI
   const src = picture && !lost ? picture : item.sample ? libraryUrl(item.sample) : PLAIN;
   return (
     <Tile label={name} on={on} onPick={onPick} onHover={(over) => { if (over) onTry(); }} data-filter={item.id}>
-      <img src={src} alt="" draggable={false} loading="lazy" decoding="async" onError={() => setLost(true)} style={{ filter: item.filter }} />
+      <img src={src} alt="" draggable={false} loading="lazy" decoding="async" onError={() => setLost(true)} style={{ filter: smallFilter(item.filter) }} />
     </Tile>
   );
 }

@@ -5,7 +5,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
-const { tools, run } = require('./tools');
+const { tools, run, graphFromFile } = require('./tools');
 const M = require('./short-model');
 const P = require('./payoffs');
 
@@ -39,7 +39,7 @@ async function pictures({ file, edit, clip, times, texts, dir, signal }) {
     // The text needs the same rate as the picture: at ffmpeg's own 25 a single one rounds away to nothing.
     const list = path.join(dir, `graph${i}.txt`), out = path.join(dir, `look${i}.jpg`);
     await fsp.writeFile(list, `${graph(short, M.timing(short, fps), { width: clip.width, height: clip.height, sound: false, words: [], size: SIZE })};\n[v]scale=out_range=pc,format=yuvj420p[w]`);
-    await run(tools.ffmpeg, ['-hide_banner', '-nostdin', '-y', '-ss', a.toFixed(3), '-t', (long + 0.1).toFixed(3), '-i', file, '-framerate', String(fps), '-i', texts ? texts[i] : clear, '-filter_complex_script', list, '-map', '[w]', '-frames:v', '1', '-q:v', '5', out], { signal });
+    await run(tools.ffmpeg, ['-hide_banner', '-nostdin', '-y', '-ss', a.toFixed(3), '-t', (long + 0.1).toFixed(3), '-i', file, '-framerate', String(fps), '-i', texts ? texts[i] : clear, await graphFromFile(), list, '-map', '[w]', '-frames:v', '1', '-q:v', '5', out], { signal });
     return fsp.readFile(out);
   };
   const all = [];

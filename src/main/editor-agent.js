@@ -13,6 +13,7 @@ const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
 const claude = require('./auto-claude');
 const { tools } = require('./tools');
+const { argsOf } = require('./editor-tool');
 const { TASTE } = require('./editing-guide');
 
 const win = process.platform === 'win32';
@@ -23,12 +24,16 @@ const SYSTEM = `You are the assistant inside Harvest, a video editor for stream 
 How the work is done
 - The timeline is film.html in the current folder. Each <section> is a track, the first one on top. Edit it with your file tools: read it first, change only what the request needs, keep everything else as it is, including what the person did by hand. Do not touch project.json or the folders whose names begin with a dot.
 - \`editor\` is the editor's own command. \`editor skills\` lists its guides, \`editor actions\` everything it does, \`editor <command> --help\` the options. Read the guides a task needs, whole, before you start it, several at once: \`editor skill film cut\` before your first change to a timeline, then for its parts \`editor skill film --reference layout motion mix pages captions timelines track review\`, \`editor skill sound\` to mix, measure or clean up sound, \`editor skill canvas\` for the board, storyboards and shot lists, \`editor skill media\` for bringing media in. Guides already read in this conversation need no second reading.
-- You are not held to a list of ready-made moves. You can cut and layer freely, write titles, animated graphics, cartoons, charts and whole scenes as pages (\`editor skill film --reference pages motion\`), cut a person out of their background (\`editor film track\`), clean up a voice, draw pictures as SVG or canvas, and make sounds and music in code with ffmpeg. Before you say something can't be done, look for a way with what is here and try it. If a way fails, find out why and try another. Say no only to what really is out of reach, in one sentence, and do the rest.
+- You are not held to a list of ready-made moves. You can cut and layer freely, write cartoons and whole scenes as pages (\`editor skill film --reference pages motion\`), cut a person out of their background (\`editor film track\`), clean up a voice, draw pictures as SVG or canvas, and make sounds and music in code with ffmpeg. Before you say something can't be done, look for a way with what is here and try it. If a way fails, find out why and try another. Say no only to what really is out of reach, in one sentence, and do the rest.
 
 What is installed with the app, all free to use
 - ${BOX}/library.txt lists every sound effect, piece of music, effect, transition, filter, title style, sticker, template and stretch of footage installed, one a line: id, name, length, what it is for. Read or search it when a request could use one: this is what the person means by the sounds, music or effects that come with the app.
 - \`editor media get my-media --take library:<id>\` brings any of them into the project and says exactly how it goes on the timeline, e.g. library:transition/white-flash, library:music/downtown-boogie. Ignore what help texts say about the size of the library: the list is what there is.
 - Sound effects are quickest with \`editor better\` below, by name: SOUNDS. Pick each by what happens at that moment, put it on the beat it belongs to, and keep it under the voice. When none fits, such as a gunshot, make one in code with ffmpeg and listen to its levels, rather than use a wrong one.
+
+Motion graphics
+- For anything animated that is laid over the video (an intro, a name tag, a counter, a goal bar, a chart, an alert, a title that does something) make a motion graphic: a page you write, which the app draws smoothly and lays over the video as a layer of its own. Read ${BOX}/graphics.md whole before your first one and work as it says. Plain words that only pop in are quicker as "text" below.
+- GRAPHICS
 
 This app's own quick changes
 - \`editor better '<json list>'\` does these. Use it when one fits, it is quicker and right for stream clips. Times are seconds on the timeline as it is now, and one list is applied together:
@@ -38,6 +43,7 @@ This app's own quick changes
   {"type":"bleep","ranges":[[from,to]]}, {"type":"effect","name":"punch|shake|push|freeze|ramp|loud|swears","at":3,"secs":1}, {"type":"motion","slot":"in|loop|out","name":"punch-in|slide-up|spin-in|slow-push|shake|zoom-away","at":3}
   {"type":"sticker","name":"bt-what|bt-w|bt-l|bt-bruh|bt-circle|bt-sweat","at":3,"secs":2,"x":0.5,"y":0.3}, {"type":"sound","name":"boing","at":3,"volume":0.6}
   {"type":"text","text":"WAIT FOR IT","from":0,"to":3,"position":"top","size":"large"}, {"type":"speed","from":2,"to":4,"rate":2}, {"type":"zoom","from":2,"to":4,"amount":1.4}, {"type":"split","at":3}
+  {"type":"graphic","name":"sub-counter","at":9.5} draws the page graphics/sub-counter/index.html and puts it on, or swaps the one that is there. See ${BOX}/graphics.md.
   {"type":"listen","file":"assets/talk.mp4"} writes down what is said in any video or sound of the project, free and on this computer. Use it instead of \`editor media get asr\`.
 
 Cutting
@@ -80,6 +86,13 @@ const ASK = {
   none: 'Before any change say what you would do, in a short list, and wait for a yes. Change nothing until the person has agreed.',
 };
 
+// When it makes a motion graphic. See graphicsMode in prefs-editor.js.
+const GRAPHICS = {
+  ask: "Make one only when the person asks for it, and don't bring it up yourself.",
+  suggest: 'When the person asks for one, make it right away. When nobody asked but a moment would clearly gain from one (a number or a goal that is talked about, somebody new on screen, a list, a comparison), end your answer with one sentence that offers it: what it would show and at which time. Make it only after a yes. One offer in an answer at most, none when a question was all they asked, and none again when they passed over the last one.',
+  auto: 'When you edit the video and a moment clearly gains from one (a number or a goal that is talked about, somebody new on screen, a list, a comparison), make it without asking, and say so. At most one for every 20 seconds, and none where the picture is the point.',
+};
+
 // The commands the assistant may have the app run. Exporting, publishing and adding skills are not among them.
 const COMMANDS = new Set(['film', 'cut', 'sound', 'media', 'canvas', 'actions', 'skill', 'skills', 'help', '--help']);
 const NEVER = { film: ['render', 'export'], skill: ['add', 'remove'] };
@@ -109,11 +122,12 @@ function refused(args, cwd, root, reach = 'project') {
 // The guides and answers name the command by its maker's name in places. Here it is `editor`.
 const own = (text) => text.replace(/(^|[\s`(])openfilm (?=(?:media|film|cut|canvas|sound|skills?|actions)\b)/g, '$1editor ');
 
+// On Windows the same command is a tool (editor-tool.js), since there may be no shell there that runs this script.
 const SCRIPT = `#!/bin/sh
 box="$BT_BOX"
 d="$box/ask/$$-$(date +%s)"
 mkdir -p "$d" || exit 1
-pwd -P > "$d/cwd"
+(pwd -W 2>/dev/null || pwd -P) > "$d/cwd"
 for a in "$@"; do printf '%s\\0' "$a"; done > "$d/part"
 mv "$d/part" "$d/args"
 while [ ! -f "$d/code" ]; do [ -d "$d" ] || exit 1; sleep 0.1; done
@@ -124,13 +138,13 @@ exit "$code"
 `;
 
 // The folder of a turn, and what runs the commands asked for in it. perform: this app's own actions.
-async function openBox(editor, id, { words, library = '', reach = 'project', perform, signal }) {
+async function openBox(editor, id, { words, library = '', graphics = '', reach = 'project', perform, signal }) {
   const root = await fsp.realpath(editor.dir(id)), box = path.join(root, BOX), ask = path.join(box, 'ask'), bin = path.join(box, 'bin'), children = new Set();
   await fsp.rm(box, { recursive: true, force: true });
   const theirs = fs.existsSync(path.join(root, '.claude')); // Claude Code leaves an empty one behind
   await fsp.mkdir(ask, { recursive: true }); await fsp.mkdir(bin);
   await fsp.writeFile(path.join(bin, 'editor'), SCRIPT, { mode: 0o755 });
-  await fsp.writeFile(path.join(box, 'words.txt'), words); await fsp.writeFile(path.join(box, 'library.txt'), library);
+  await fsp.writeFile(path.join(box, 'words.txt'), words); await fsp.writeFile(path.join(box, 'library.txt'), library); await fsp.writeFile(path.join(box, 'graphics.md'), graphics);
   const env = await editor.cliEnv(), done = new Set(), did = [];
   const command = (args, cwd) => new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(editor.runtime, 'node_modules/openfilm/bin/openfilm.mjs'), ...args], { cwd, env: { ...env, OPENFILM_AGENT: 'app:harvest', OPENFILM_RUN: 'editor', OPENFILM_SCRATCH: box } });
@@ -162,7 +176,7 @@ async function openBox(editor, id, { words, library = '', reach = 'project', per
   }, 100);
   const stop = () => children.forEach((c) => c.kill());
   signal?.addEventListener('abort', stop, { once: true });
-  return { root, box, bin, did, close: async () => { clearInterval(timer); stop(); await fsp.rm(box, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); if (!theirs) await fsp.rm(path.join(root, '.claude'), { recursive: true, force: true }).catch(() => {}); } };
+  return { root, box, bin, did, tool: win, close: async () => { clearInterval(timer); stop(); await fsp.rm(box, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); if (!theirs) await fsp.rm(path.join(root, '.claude'), { recursive: true, force: true }).catch(() => {}); } };
 }
 
 // A clip kept in the project as a second name of the original gets a body of its own, which takes no room on a Mac disk. Then
@@ -214,10 +228,12 @@ function commandStep(line, said) {
   if (a === 'cut') return 'Put it on the timeline';
   return 'Worked on the timeline';
 }
+const toolStep = (i) => commandStep(`editor ${argsOf(i).join(' ')}`);
 function fileStep(file, wrote) {
   const name = path.basename(String(file || ''));
-  if (!wrote) return /^words.*\.txt$/.test(name) ? 'Read what is said' : name === 'library.txt' ? 'Looked through the installed sounds and effects' : /\.(png|jpe?g|webp)$/i.test(name) ? 'Looked at the picture' : name === 'film.html' ? 'Read the timeline' : 'Read the project';
+  if (!wrote) return /^words.*\.txt$/.test(name) ? 'Read what is said' : name === 'graphics.md' ? 'Looking up how to do it' : name === 'library.txt' ? 'Looked through the installed sounds and effects' : /\.(png|jpe?g|webp)$/i.test(name) ? 'Looked at the picture' : name === 'film.html' ? 'Read the timeline' : 'Read the project';
   if (String(file).includes(BOX)) return null;
+  if (/[\\/]?graphics[\\/][\w-]+[\\/]/.test(String(file))) return 'Wrote the motion graphic';
   return name === 'film.html' ? 'Edited the timeline' : /\.vtt$/.test(name) ? 'Edited the captions' : 'Made a graphic';
 }
 
@@ -240,19 +256,26 @@ function start(bin, args, { cwd, env, input, signal, line }) {
     p.stdin.end(input);
   });
 }
-const pathWith = (env, ...dirs) => [...dirs, env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(path.delimiter);
+const AS_TOOL = `
+
+On this computer \`editor\` is a tool of yours, not a shell command. Wherever these instructions or a guide say \`editor …\`, call the tool: \`editor film look --time 3\` is args ["film","look","--time","3"], and \`editor better '<json list>'\` is that list as changes. It always works in the project's folder.`;
+// How the tool is started: this app's own Node, with a script of the app.
+const toolServer = (box) => ({ command: process.execPath, args: [path.join(__dirname, 'editor-tool.js')], env: { ELECTRON_RUN_AS_NODE: '1', BT_BOX: box.box } });
+const pathWith = (env, ...dirs) => [...dirs, env.PATH ?? process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(path.delimiter);
 
 function claudeArgs({ system, model, session, box, reach = 'project', keep = [] }) {
   const all = reach === 'all', web = reach === 'project' ? [] : ['WebFetch'];
-  // No sandbox on Windows, so there the shell only has the editor's command.
+  // No sandbox on Windows, so there the shell only has the editor's command. Claude Code has no Bash there without Git, and its
+  // PowerShell has to be named to be had: only with the whole computer open to it.
   // With the whole computer open to it, its tools are named one by one, so that what is denied above stays denied.
-  const shell = all ? ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep'] : win ? ['Bash(editor *)'] : [];
+  const shell = all ? ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep'] : win ? ['Bash(editor *)'] : [], mine = box.tool ? ['mcp__harvest__editor'] : [];
+  if (all && win) shell.push('PowerShell');
   const settings = {
     permissions: { deny: ['Edit(/project.json)', 'Edit(/.openfilm/**)', `Edit(/${BOX}/bin/**)`, ...(all ? keep.flatMap((f) => [`Read(/${f})`, `Edit(/${f})`]) : [])], ...(all ? {} : { blockReadsOutsideWorkingDirectories: true }) },
     ...(win || all ? {} : { sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: [], strictAllowlist: true }, filesystem: { allowWrite: [box.root], denyWrite: [path.join(box.root, 'project.json')] } } }),
   };
-  return ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--model', model, '--system-prompt', system, '--setting-sources', '', '--settings', JSON.stringify(settings),
-    '--strict-mcp-config', '--disable-slash-commands', '--tools', ['Bash,Read,Edit,Write,Glob,Grep,WebSearch', ...web].join(','), '--allowedTools', 'Edit(/**)', 'WebSearch', ...web, ...shell, '--permission-mode', 'dontAsk', ...(session ? ['--resume', session] : [])];
+  return ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--model', model, '--system-prompt', box.tool ? system + AS_TOOL : system, '--setting-sources', '', '--settings', JSON.stringify(settings),
+    '--strict-mcp-config', ...(box.tool ? ['--mcp-config', JSON.stringify({ mcpServers: { harvest: toolServer(box) } })] : []), '--disable-slash-commands', '--tools', [...(all && win ? ['PowerShell'] : []), 'Bash,Read,Edit,Write,Glob,Grep,WebSearch', ...web].join(','), '--allowedTools', 'Edit(/**)', 'WebSearch', ...web, ...shell, ...mine, '--permission-mode', 'dontAsk', ...(session ? ['--resume', session] : [])];
 }
 
 async function claudeTurn({ override, reach, keep, box, system, message, session, model, signal, step, text }) {
@@ -262,8 +285,9 @@ async function claudeTurn({ override, reach, keep, box, system, message, session
   const asked = new Map();
   const r = await start(bin, claudeArgs({ system, model, session, box, reach, keep }), {
     cwd: box.root, input: message, signal,
-    env: { ...process.env, PATH: pathWith(process.env, box.bin, path.dirname(bin), tools.ffmpeg && path.dirname(tools.ffmpeg)), BT_BOX: box.box, TMPDIR: box.box },
+    env: { ...process.env, PATH: pathWith(process.env, box.bin, path.dirname(bin), tools.ffmpeg && path.dirname(tools.ffmpeg)), BT_BOX: box.box, TMPDIR: box.box, ...(box.tool ? { ENABLE_TOOL_SEARCH: 'false', MCP_TOOL_TIMEOUT: '3600000', MAX_MCP_OUTPUT_TOKENS: '60000' } : {}) },
     line: (m) => {
+      if (m.type === 'system' && m.subtype === 'init' && box.tool && !m.tools?.includes('mcp__harvest__editor')) console.error('clip editor assistant', 'no editor tool', JSON.stringify(m.mcp_servers));
       if (m.session_id) id = m.session_id;
       if (m.type === 'stream_event') {
         if (m.event?.type === 'message_start') said = '';
@@ -271,7 +295,7 @@ async function claudeTurn({ override, reach, keep, box, system, message, session
       } else if (m.type === 'assistant') {
         for (const c of m.message?.content || []) if (c.type === 'tool_use') {
           const i = c.input || {};
-          const name = c.name === 'Bash' ? commandStep(String(i.command), i.description) : c.name === 'WebFetch' ? `Read ${words(String(i.url).replace(/^https?:\/\/(www\.)?/, '').split('/')[0], 50)}` : c.name === 'WebSearch' ? `Searched the web for ${words(i.query, 50)}` : ['Edit', 'Write'].includes(c.name) ? fileStep(i.file_path, true) : c.name === 'Read' ? fileStep(i.file_path) : null;
+          const name = c.name === 'mcp__harvest__editor' ? toolStep(i) : ['Bash', 'PowerShell'].includes(c.name) ? commandStep(String(i.command), i.description) : c.name === 'WebFetch' ? `Read ${words(String(i.url).replace(/^https?:\/\/(www\.)?/, '').split('/')[0], 50)}` : c.name === 'WebSearch' ? `Searched the web for ${words(i.query, 50)}` : ['Edit', 'Write'].includes(c.name) ? fileStep(i.file_path, true) : c.name === 'Read' ? fileStep(i.file_path) : null;
           asked.set(c.id, step(name));
         }
       } else if (m.type === 'user') {
@@ -295,7 +319,7 @@ async function codexTurn({ launch = {}, reach = 'project', box, system, message,
   const bin = launch.codexPath || findCodex();
   if (!bin) throw new Error('GPT needs Codex on this computer. Settings has it.');
   const env = { ...process.env, ...launch.env }, first = pathWith(env, box.bin, tools.ffmpeg && path.dirname(tools.ffmpeg));
-  const config = { sandbox_mode: reach === 'all' ? 'danger-full-access' : 'workspace-write', ...(reach === 'project' ? {} : { web_search: 'live' }), approval_policy: 'never', developer_instructions: system, project_doc_max_bytes: 0, 'sandbox_workspace_write.network_access': false, allow_login_shell: false, 'shell_environment_policy.set.PATH': first, 'shell_environment_policy.set.BT_BOX': box.box, ...launch.config };
+  const config = { sandbox_mode: reach === 'all' ? 'danger-full-access' : 'workspace-write', ...(reach === 'project' ? {} : { web_search: 'live' }), approval_policy: 'never', developer_instructions: box.tool ? system + AS_TOOL : system, project_doc_max_bytes: 0, 'sandbox_workspace_write.network_access': false, allow_login_shell: false, 'shell_environment_policy.set.PATH': first, 'shell_environment_policy.set.BT_BOX': box.box, ...(box.tool ? { 'mcp_servers.harvest': { ...toolServer(box), required: true, tool_timeout_sec: 3600, default_tools_approval_mode: 'approve' } } : {}), ...launch.config };
   let id = session, said = '', failed;
   const asked = new Map();
   const r = await start(bin, ['exec', ...(session ? ['resume', session] : []), '--json', '--skip-git-repo-check', ...(launch.source === 'plan' ? [] : ['--ignore-user-config']), '--ignore-rules', ...(model ? ['-m', model] : []), ...Object.entries(config).flatMap(([k, v]) => ['-c', `${k}=${toml(v)}`]), '-'], {
@@ -306,7 +330,7 @@ async function codexTurn({ launch = {}, reach = 'project', box, system, message,
       else if (m.type === 'turn.failed' || m.type === 'error') failed = m.error?.message || m.message;
       else if (i?.type === 'agent_message' && m.type === 'item.completed') { said = i.text; text(said); }
       else if (i && ['command_execution', 'file_change', 'web_search', 'mcp_tool_call'].includes(i.type)) {
-        if (!asked.has(i.id)) asked.set(i.id, step(i.type === 'command_execution' ? commandStep(String(i.command)) : i.type === 'web_search' ? (words(i.query, 50) ? `Searched the web for ${words(i.query, 50)}` : 'Searched the web') : fileStep(i.changes?.[0]?.path, true)));
+        if (!asked.has(i.id)) asked.set(i.id, step(i.type === 'mcp_tool_call' ? toolStep(typeof i.arguments === 'object' ? i.arguments : undefined) : i.type === 'command_execution' ? commandStep(String(i.command)) : i.type === 'web_search' ? (words(i.query, 50) ? `Searched the web for ${words(i.query, 50)}` : 'Searched the web') : fileStep(i.changes?.[0]?.path, true)));
         if (m.type === 'item.completed') asked.get(i.id)?.(i.status !== 'failed');
       }
     },
@@ -315,4 +339,4 @@ async function codexTurn({ launch = {}, reach = 'project', box, system, message,
   return { text: said, session: id };
 }
 
-module.exports = { SYSTEM, ASK, REACH, BOX, openBox, ownBodies, lockOriginals, claudeTurn, codexTurn, claudeArgs, refused, commandStep, fileStep, findCodex };
+module.exports = { SYSTEM, ASK, GRAPHICS, REACH, BOX, openBox, ownBodies, lockOriginals, claudeTurn, codexTurn, claudeArgs, refused, commandStep, fileStep, findCodex };

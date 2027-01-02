@@ -79,6 +79,7 @@ import type { ClipSoundHost } from './ClipSoundSections';
 import { voiceChangeOps } from '../lib/voice-change';
 import { ChangeVoiceDialog } from './ChangeVoiceDialog';
 import { TrackDialog, type TrackSelection } from './TrackDialog';
+import { EnhanceDialog, type EnhanceSelection } from './EnhanceDialog';
 import { ReselectDialog } from './ReselectDialog';
 import { planReselect, reselectable, reselectBounds, reselectIds, reselectWindow } from '../lib/clip-reselect';
 import { splitHalves, splitOnFrame } from '../lib/timeline-split';
@@ -3296,6 +3297,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
    * length on the film kept. The film stops playing while the dialog plays the part. ──
    */
   const [tracking, setTracking] = React.useState<TrackSelection | null>(null);
+  const [enhancing, setEnhancing] = React.useState<EnhanceSelection | null>(null);
   const [reselecting, setReselecting] = React.useState<TimelineBlock | null>(null);
   const reselect = React.useCallback((block: TimelineBlock) => {
     if (tracksRef.current.some((tr) => tr.locked && tr.blocks.some((x) => x.id === block.id))) { toast.show(t('plugin.cut.timeline.trackLocked')); return; }
@@ -6670,6 +6672,18 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                         return preview.current?.stage?.('vision', { id });
                       }}
                       visionPortrait={async (id) => preview.current?.stage?.('visionPortrait', { id })}
+                      enhanceHost={{
+                        open: (parts, way, apply) => {
+                          if (parts.some(({ block: { src } }) => !src || /[:\\]/.test(src) || src.split('/').some((one) => !one || one.startsWith('.')))) { toast.show(t('plugin.cut.media.cannotPreview')); return; }
+                          pause();
+                          const block = parts[0]!.block, now = Math.max(block.startMs, Math.min(block.endMs, player.current.time() * 1000));
+                          setEnhancing({ parts: parts.map(({ block: { src }, from, to }) => ({ src: src!, from, to })), way, apply, at: sourceMsAt(block, now - block.startMs) / 1000 });
+                        },
+                        stop: async (parts, but) => {
+                          for (const { block: { src }, from, to } of parts) await filmApi.enhance(projectId, { action: 'stop', src: src!, at: (from + to) / 2, ...(but ? { but } : {}) }).catch(() => {});
+                        },
+                        again: (id) => { void preview.current?.stage?.('processed', { id, again: true }); },
+                      }}
                       processedStatus={async (id) => preview.current?.stage?.('processed', { id })}
                       onPreviewLook={previewLook}
                       colorHost={colorHost}
@@ -6949,6 +6963,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
           return edit([{ op: 'props', edits: plan.edits.map(e => ({ clip: clip.id, ...e })) }], 'history.stepReplaced|' + clip.id);
         }}
         sources={mediaSources} fps={exactRate(projectFps)} onClose={() => setTracking(null)} /> : null}
+      {enhancing ? <EnhanceDialog selection={enhancing} projectId={projectId} onClose={() => setEnhancing(null)}
+        url={(src) => mediaSources.file({ path: src, name: src.split('/').pop()!, dir: '', size: 0, mtimeMs: 0, kind: 'video' })} /> : null}
       {reselectSetup ? (
         <ReselectDialog key={reselectSetup.block.clipId} block={reselectSetup.block} window={reselectSetup.w} bounds={reselectSetup.bounds}
           file={reselectSetup.file} sources={mediaSources}

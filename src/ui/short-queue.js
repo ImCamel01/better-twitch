@@ -15,6 +15,7 @@ export const active = (j) => RUNNING.includes(j.state);
 window.app.on(({ type, data }) => {
   if (type === 'short') { const j = jobs.find((x) => x.job === data.job); if (j && j.state === 'rendering') set(j.id, { percent: data.percent }); }
   if (type === 'speech' && ['download', 'unpack'].includes(data.state)) { const j = jobs.find((x) => ['listening', 'model'].includes(x.state)); if (j) set(j.id, { state: 'model', percent: data.percent || 0 }); }
+  if (type === 'voices') { const j = jobs.find((x) => x.state === 'rendering'), getting = ['download', 'unpack'].includes(data.state); if (j && !!j.getting !== getting) set(j.id, { getting }); }
   if (type === 'short-listen') { const j = jobs.find((x) => x.clip === data.id && ['listening', 'model'].includes(x.state)); if (j) set(j.id, { state: 'listening', percent: data.percent }); }
 });
 
@@ -55,9 +56,9 @@ async function work() {
       const texts = await drawAll(edit, words || [], s.fps, s.clip, (k, bytes) => call('shortText', job, k, bytes), { stopped, onPercent: (percent) => set(id, { percent }) });
       if (stopped()) continue;
       set(id, { state: 'rendering', percent: 0 });
-      const { file, id: vertical } = await call('shortRender', { job, id: j.clip, edit, words: words || [], texts, title: j.edit ? j.title : undefined });
+      const { file, id: vertical, notes } = await call('shortRender', { job, id: j.clip, edit, words: words || [], texts, title: j.edit ? j.title : undefined });
       if (j.auto) await call('autoSaved', j.auto, vertical).catch(() => {});
-      if (!stopped()) set(id, { state: 'done', percent: 100, file, vertical });
+      if (!stopped()) set(id, { state: 'done', percent: 100, file, vertical, notes });
     } catch (e) { if (!stopped()) { if (job) call('shortCancel', job).catch(() => {}); set(id, { state: 'failed', error: e.message }); } }
   }
   busy = false;

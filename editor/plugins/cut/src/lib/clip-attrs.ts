@@ -51,7 +51,7 @@ const STYLE_OF = {
   frame: ['border', 'box-shadow', 'outline', 'outline-offset'],
   cutout: CUTOUT_PROPERTIES,
   beauty: BEAUTY_PROPERTIES,
-  quality: ['--of-stabilize', '--of-stabilize-crop', '--of-denoise', '--of-deflicker', '--of-motion-blur', '--of-slow-motion'],
+  quality: ['--of-enhance', '--of-stabilize', '--of-stabilize-crop', '--of-denoise', '--of-deflicker', '--of-motion-blur', '--of-slow-motion'],
 } satisfies Record<string, readonly string[]>;
 type StyleGroup = keyof typeof STYLE_OF;
 const STYLE_GROUPS = Object.keys(STYLE_OF) as StyleGroup[];

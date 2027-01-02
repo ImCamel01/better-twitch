@@ -2,7 +2,7 @@
 import * as React from 'react';
 import { File as FileIcon, Image as ImageIcon } from 'lucide-react';
 import { useLanguage } from '@/i18n';
-import { libraryUrl, posterUrl, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
+import { libraryUrl, posterUrl, smallFilter, TEXT_COMPONENT, type LibraryItem } from '@/lib/library';
 import type { OwnFile } from '@/lib/library-wall';
 import { voiceLook } from '@/lib/library-voices';
 import { useLookOf } from '@/lib/own-look';
@@ -25,7 +25,7 @@ import { wordsCell } from './tried';
 
 /** A filter, on the picture its page shows filters on (looks.tsx). */
 function Graded({ item }: { item: LibraryItem }) {
-  return <ImgOr src={useSeenOn() ?? (item.sample ? libraryUrl(item.sample) : PLAIN)} style={{ filter: item.filter }} or={<KindMark kind="filter" />} />;
+  return <ImgOr src={useSeenOn() ?? (item.sample ? libraryUrl(item.sample) : PLAIN)} style={{ filter: smallFilter(item.filter) }} or={<KindMark kind="filter" />} />;
 }
 
 export function Picture({ thing, square, large }: { thing: Thing; square?: boolean; /** as large as what it is in */ large?: boolean }) {

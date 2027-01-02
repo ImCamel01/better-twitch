@@ -290,7 +290,7 @@ export function Shorts({ clip: id, onClose }) {
               <h3>Words</h3>
               {listening ? <div className="wait"><p>{listening.model ? (listening.percent >= 100 ? 'Unpacking the caption model' : 'Downloading the caption model, one time only') : 'Listening to the clip'}</p><progress max="100" value={listening.percent} /></div>
                 : words ? <><Words edit={edit} words={words} tm={tm} now={now} marks={audioMarks} seek={seekWord} setWords={(w) => push(() => ({ words: w }))} /><button className="ghost" onClick={listen}>Start over from the sound</button></>
-                  : <><p className="dim">Captions are made on this computer. Nothing is uploaded.{!s.ready && ' The first time downloads a 490 MB speech model.'}</p><button onClick={listen}>Make captions</button></>}
+                  : <><p className="dim">Captions are made on this computer. Nothing is uploaded.{!s.ready && ' The first time downloads a ' + s.download + ' MB speech model.'}</p><button onClick={listen}>Make captions</button></>}
             </>}
           </>}
           {tab === 'hook' && <>
@@ -348,12 +348,12 @@ const SAYS = { waiting: 'Waiting', model: 'Downloading the caption model', liste
 let inView = null; // the export whose result is already on screen
 export function ShortsQueue() {
   const jobs = useJobs(), { toast, go } = useApp(), [open, setOpen] = useState(true), was = useRef(new Map());
-  useEffect(() => { for (const j of jobs) { if (j.state === 'failed' && was.current.get(j.id) !== 'failed') toast({ text: `"${j.title}" didn't export. ${j.error}`, bad: true }); if (j.state === 'done' && was.current.get(j.id) !== 'done' && inView !== j.id) toast({ text: `Saved "${j.title}" to your Library`, go: { view: 'verticals', id: j.vertical }, goText: 'Watch it' }); was.current.set(j.id, j.state); } }, [jobs]);
+  useEffect(() => { for (const j of jobs) { if (j.state === 'failed' && was.current.get(j.id) !== 'failed') toast({ text: `"${j.title}" didn't export. ${j.error}`, bad: true }); if (j.state === 'done' && was.current.get(j.id) !== 'done' && inView !== j.id) toast({ text: j.notes?.length ? `Saved "${j.title}", but look at it first. ${j.notes.join(' ')}` : `Saved "${j.title}" to your Library`, bad: !!j.notes?.length, go: { view: 'verticals', id: j.vertical }, goText: 'Watch it' }); was.current.set(j.id, j.state); } }, [jobs]);
   const left = jobs.filter(active);
   if (!left.length) return null;
   return <section className="shortq" aria-label="Videos being made">
     <header><button className="plain grow" aria-expanded={open} onClick={() => setOpen(!open)}><strong>Making {plural(left.length, 'video')}</strong></button><button className="ghost" onClick={() => go({ view: 'verticals' })}>See all</button></header>
-    {open && <ul>{left.map((j) => <li key={j.id}><div className="grow"><p>{j.title}</p>{j.state !== 'waiting' && <progress max="100" value={j.percent} aria-label={SAYS[j.state]} />}<p className="dim">{SAYS[j.state]}</p></div><button className="icon ghost" onClick={() => stopShort(j.id)} aria-label={`Stop ${j.title}`}><X size={16} /></button></li>)}</ul>}
+    {open && <ul>{left.map((j) => <li key={j.id}><div className="grow"><p>{j.title}</p>{j.state !== 'waiting' && <progress max="100" value={j.percent} aria-label={SAYS[j.state]} />}<p className="dim">{j.getting ? 'Downloading the voice model, one time only' : SAYS[j.state]}</p></div><button className="icon ghost" onClick={() => stopShort(j.id)} aria-label={`Stop ${j.title}`}><X size={16} /></button></li>)}</ul>}
   </section>;
 }
 

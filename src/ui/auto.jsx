@@ -2,13 +2,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Clapperboard, Copy, History, Layers, Pause, Play, Plus, RotateCcw, Save, SlidersHorizontal, Square, X } from 'lucide-react';
 import { call, clamp, clockTime, date, time, useApp, useEvent } from './lib.jsx';
-import { LAYOUTS, dims, pages, setSwears, state, timing, toOut } from '../main/short-model.js';
+import { LAYOUTS, dims, hushes, pages, setSwears, state, timing, toOut } from '../main/short-model.js';
 import { Pick } from './auto-pick.jsx';
 import { Options } from './auto-options.jsx';
 import { drawEnd, drawPicture, drawText, loadFonts, loadLogo } from './short-draw.js';
 import { stale } from '../main/brand.js';
 import { active, addShorts, useJobs } from './short-queue.js';
 import { InBar } from './titlebar.jsx';
+import { ownSound } from './own-sound.js';
 import { useTint } from './ambient.jsx';
 import { Connect, ManageUsage, Welcome, useAi } from './ai.jsx';
 import '@fontsource-variable/montserrat/wght.css';
@@ -23,7 +24,7 @@ const fail = (toast) => (e) => toast({ text: e.message, bad: true });
 // The video as it will come out: the same drawing code the export uses, jumping over the cuts.
 let playing = null; // only one card plays at a time
 function Preview({ short, isNew }) {
-  const { base } = useApp(), video = useRef(), canvas = useRef(), live = useRef({}), [on, setOn] = useState(false), [words, setWords] = useState(null), [bad, setBad] = useState('');
+  const { base } = useApp(), video = useRef(), canvas = useRef(), over = useRef(), live = useRef({}), [on, setOn] = useState(false), [words, setWords] = useState(null), [bad, setBad] = useState('');
   const edit = short.edit, [W, H] = dims(edit);
   useEffect(() => {
     let here = true;
@@ -34,11 +35,28 @@ function Preview({ short, isNew }) {
   const tm = useMemo(() => timing(edit, 30), [edit]);
   const pgs = useMemo(() => (edit.captions.on && words ? pages(edit, words, tm) : []), [edit, words, tm]);
   live.current = { edit, tm, pgs };
+  // The sound as it will be saved: swearing silent, and with the game turned down its own sound file plays in place of the clip's.
+  const sounds = JSON.stringify([edit.parts, edit.audio.game]), own = useRef(null), [making, setMaking] = useState(false), quiet = useMemo(() => (edit.audio.bleep === 'off' ? [] : hushes(words)), [words, edit.audio.bleep]), lower = edit.audio.game < 1;
+  const mix = (v) => {
+    const hush = quiet.some(([x, y]) => v.currentTime >= x && v.currentTime < y);
+    v.muted = hush || !!own.current;
+    own.current?.follow(v, hush);
+    v.ownSound = own.current;
+  };
+  // Made the first time the card plays, and again when its cuts or the volume change.
+  useEffect(() => () => { own.current?.stop(); own.current = null; }, [sounds]);
+  const getSound = () => {
+    if (!lower || own.current || making) return;
+    setMaking(true);
+    call('shortVoice', short.clip_id, edit.parts, edit.audio.game).then((x) => ownSound(`${base}/voice/${x.key}`, x.from)).then((x) => { if (video.current && live.current.sounds === sounds) own.current = x; }, (e) => console.warn('own sound', e.message)).finally(() => setMaking(false));
+  };
+  live.current.mix = mix; live.current.sounds = sounds;
   const card = useRef(0); // when the end card came on, while it plays
 
   const paint = () => {
     const v = video.current, c = canvas.current?.getContext('2d'), { edit: e, tm: t, pgs: pg } = live.current, [w, h] = dims(e);
     if (!v || !c || !v.videoWidth) return;
+    live.current.mix(v);
     c.setTransform(canvas.current.width / w, 0, 0, canvas.current.height / h, 0, 0);
     if (card.current) {
       if (performance.now() - card.current < (t.tail / t.fps) * 1000) return drawEnd(c, e);
@@ -50,8 +68,14 @@ function Preview({ short, isNew }) {
       if (v.playbackRate !== p.speed) v.playbackRate = p.speed;
     }
     p ||= t.parts[0];
-    const edge = drawPicture(c, e, p, v);
-    drawText(c, e, state(e, t, pg, toOut(t, p, clamp(x, p.a, p.b))), edge);
+    const edge = drawPicture(c, e, p, v), out = toOut(t, p, clamp(x, p.a, p.b)), g = over.current, s = g ? out - e.graphic.at : -1;
+    // The motion graphic keeps time with the clip, and is drawn under the captions like in the finished video.
+    if (s >= 0 && s < e.graphic.secs) {
+      if (Math.abs(g.currentTime - s) > (v.paused ? 0.02 : 0.15) && !g.seeking) g.currentTime = s;
+      if (v.paused === !g.paused) { if (v.paused) g.pause(); else g.play().catch(() => {}); }
+      if (g.readyState >= 2) c.drawImage(g, 0, 0, w, h);
+    } else if (g && !g.paused) g.pause();
+    drawText(c, e, state(e, t, pg, out), edge);
   };
   useEffect(() => {
     if (!on) { paint(); return; }
@@ -76,18 +100,21 @@ function Preview({ short, isNew }) {
     if (!v.paused) return v.pause();
     if (playing && playing !== v) playing.pause();
     playing = v;
+    getSound();
     v.play().catch(() => {});
   };
   return <button className="auto-preview" disabled={!!bad} style={{ '--shape': W / H, ...(bad ? { backgroundImage: `url(${base}/thumb/${short.clip_id})` } : {}) }} onClick={toggle} aria-label={`${on ? 'Pause' : 'Play'} ${short.title}`}>
     <canvas ref={canvas} width={W / 3} height={H / 3} />
     <video ref={video} src={`${base}/clip/${short.clip_id}`} preload="metadata" playsInline onLoadedMetadata={() => { video.current.currentTime = tm.parts[0].a; }} onError={() => setBad((b) => b || "This kind of file can't play here. Press Save and you get a video that does.")} onSeeked={paint} onPlay={() => setOn(true)} onPause={() => { if (!card.current) setOn(false); }} onEnded={() => { if (tm.tail && !card.current) { card.current = performance.now(); setOn(true); } }} />
+    {making && on && <em className="auto-voice">Turning the game down</em>}
+    {edit.graphic && <video ref={over} src={`${base}/graphic/${edit.graphic.id}`} muted playsInline preload="auto" onSeeked={() => { if (video.current?.paused) again.current(); }} />}
     {bad ? <span className="auto-noplay">{bad}</span> : <i>{on ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}</i>}<span className="num dur">{time(short.length)}</span>{isNew && <em className="auto-new">NEW</em>}
   </button>;
 }
 
 // ---------- the page ----------
 
-const WORKING = ['waiting', 'listening', 'looking', 'thinking', 'cutting', 'following', 'checking'];
+const WORKING = ['waiting', 'listening', 'looking', 'thinking', 'cutting', 'following', 'checking', 'drawing'];
 const working = (j) => WORKING.includes(j.state);
 const day = (ms) => new Date(ms).toDateString();
 const when = (ms) => `${day(ms) === day(Date.now()) ? 'today' : day(ms) === day(Date.now() - 864e5) ? 'yesterday' : date(ms)} at ${clockTime(ms)}`;
@@ -139,10 +166,11 @@ function says(j) {
 }
 
 const STEPS = [['listening', 'Listening to everything said', 'Listened to everything said'], ['looking', 'Looking at the picture', 'Looked at the picture'], ['thinking', 'Finding the best moments', 'Found the best moments'], ['cutting', 'Cutting and adding captions', 'Cut the clips'], ['checking', 'Watching them back', 'Watched them back']];
+const DRAWING = ['drawing', 'Making motion graphics', 'Made motion graphics'];
 function Making({ job: j, name }) {
   // A fix while it watches back cuts and follows again; that is still the same step.
-  const { base, settings } = useApp(), steps = (j.watch ?? settings.autoWatch !== false) ? STEPS : STEPS.slice(0, 4), again = j.watched !== undefined, at = again ? 4 : STEPS.findIndex(([k]) => k === (j.state === 'following' ? 'cutting' : j.state)), pct = j.percent ? `${Math.round(j.percent)}%` : '';
-  const about = { listening: [j.model ? 'getting the caption model, one time only' : '', pct], looking: j.model ? ['getting the sound model, one time only', pct] : [], thinking: at > 2 ? [plural(j.total, 'good one')] : [j.writing ? 'Writing down its picks' : 'Picking, this can take a minute or two'], checking: [j.state === 'checking' ? `${j.watched || 0} of ${j.total} checked, like somebody who never saw the stream` : 'fixing one of them'],
+  const { base, settings } = useApp(), steps = ((j.watch ?? settings.autoWatch !== false) ? STEPS : STEPS.slice(0, 4)).concat(j.graphics ? [DRAWING] : []), again = j.watched !== undefined, at = j.state === 'drawing' ? steps.length - 1 : again ? 4 : STEPS.findIndex(([k]) => k === (j.state === 'following' ? 'cutting' : j.state)), pct = j.percent ? `${Math.round(j.percent)}%` : '';
+  const about = { listening: [j.model ? 'getting what it listens with, one time only' : '', pct], looking: j.model ? ['getting the sound model, one time only', pct] : [], thinking: at > 2 ? [plural(j.total, 'good one')] : [j.writing ? 'Writing down its picks' : 'Picking, this can take a minute or two'], checking: [j.state === 'checking' ? `${j.watched || 0} of ${j.total} checked, like somebody who never saw the stream` : 'fixing one of them'], drawing: [`clip ${Math.min((j.drawn || 0) + 1, j.total)} of ${j.total}`, j.percent ? `getting the tool that draws them, one time only, ${pct}` : ''],
     cutting: [`clip ${Math.min((j.cut || j.made || 0) + 1, j.total)} of ${j.total}`, j.state === 'following' && 'framing it on whoever talks', j.state === 'following' && pct] };
   return <section className="auto-making" role="status" data-state={j.state}>
     <span className="shot" style={{ backgroundImage: `url(${base}/thumb/${j.clip})` }}>{j.duration > 0 && <span className="num dur">{time(j.duration)}</span>}</span>

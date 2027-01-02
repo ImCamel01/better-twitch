@@ -12,19 +12,28 @@ const { tools, run } = require('./tools');
 const agent = require('./editor-agent');
 const given = require('./editor-given');
 const reach = require('./editor-reach');
+const graphics = require('./editor-graphics');
 const { ownName } = require('./own-name');
 const C = require('./cuts');
+const { mend, keep: keepGood } = require('./editor-mend');
 const { hearing } = require('./hearing');
 
 const WORKING = 'The assistant is still editing. Stop it first, or wait for it.';
 
 async function load(editor, id) {
   E.use(await editor.lib('clip-motion'), await editor.lib('speed-curve'));
-  const dir = editor.dir(id), meta = editor.meta(id), text = await fsp.readFile(path.join(dir, 'film.html'), 'utf8');
+  const dir = editor.dir(id), meta = editor.meta(id), found = await fsp.readFile(path.join(dir, 'film.html'), 'utf8'), text = mend(found);
   const { readFilmFile, filmHtml } = await editor.lib('film-doc');
   const read = readFilmFile(text);
   if (!read.value) throw new Error(`The timeline couldn't be read: ${read.problems[0]}`);
-  return { dir, meta, text, doc: read.value, write: (doc) => fsp.writeFile(path.join(dir, 'film.html'), filmHtml(doc, text)) };
+  if (text !== found) await fsp.writeFile(path.join(dir, 'film.html'), text);
+  await keepGood(dir, text).catch((e) => console.error('clip editor good copy', e.message));
+  return { dir, meta, text, doc: read.value, write: async (doc) => {
+    // Nothing is written that the editor could not read again.
+    const html = filmHtml(doc, text), { value, problems } = readFilmFile(html);
+    if (!value) throw new Error(`That would leave a timeline that can't be read, so nothing was changed: ${problems[0]}`);
+    await fsp.writeFile(path.join(dir, 'film.html'), html);
+  } };
 }
 
 // The words of each clip file, listening to it on this computer the first time.
@@ -365,8 +374,9 @@ async function chat(editor, id, message, { model, files = [], picked = [], still
   let box, before, unlock, reached = false;
   try {
     await editor.live?.(id, true);
-    await soundModel(editor, signal, step, (text) => { mine.steps.at(-1).text = text; tell(); });
-    const listened = step('Listening to your clip');
+    const hears = editor.meta(id).clips.length > 0; // a project of only graphics has nothing to listen to
+    if (hears) await soundModel(editor, signal, step, (text) => { mine.steps.at(-1).text = text; tell(); });
+    const listened = step(hears ? 'Listening to your clip' : 'Looking at your project');
     const { dir, meta, doc, text: film } = await load(editor, id);
     const words = await wordsByFile(editor, meta), ctx = context(editor, meta, dir, words), measured = await heardOf(editor, meta, words), known = new Set();
     ctx.words = A.spoken(doc, ctx.length, ctx.wordsOf);
@@ -378,14 +388,16 @@ async function chat(editor, id, message, { model, files = [], picked = [], still
     before = await snapshot(dir, true);
     const taking = files.length && step(files.length > 1 ? 'Adding your files' : 'Adding your file'), brought = await given.bringFiles(dir, files);
     if (taking) taking(true);
-    const did = [];
+    const did = [], drawn = new Map(); // drawn: the graphics of this answer, by name
     const far = reach.levelOf(s); if (far !== 'project') reach.freeMedia(editor.home);
-    box = await agent.openBox(editor, id, { signal, reach: far, words: `${wordsText(ctx.words)}${heard ? `\nHeard beside the words, in the same seconds:\n${C.heardNotes(heard)}\n` : ''}`, library: given.libraryText(editor), perform: async (asked) => {
+    box = await agent.openBox(editor, id, { signal, reach: far, words: `${wordsText(ctx.words)}${heard ? `\nHeard beside the words, in the same seconds:\n${C.heardNotes(heard)}\n` : ''}`, library: given.libraryText(editor), graphics: graphics.guideFor(doc), perform: async (asked) => {
       const actions = [], told = [];
-      for (const a of Array.isArray(asked) ? asked : [asked]) { const said = await ownAsk(editor, id, a, () => box, { signal, step }); if (said) told.push(said); else actions.push(a); }
+      for (let a of Array.isArray(asked) ? asked : [asked]) { if (a?.type === 'graphic') { a = await graphics.made(editor, id, a, { signal, step, say: (text) => { mine.steps.at(-1).text = text; tell(); } }); told.push(...(a.notes || [])); } const said = await ownAsk(editor, id, a, () => box, { signal, step }); if (said) told.push(said); else actions.push(a); }
       if (!actions.length) return { changes: [], notes: told };
       const r = await perform(editor, id, actions, { quiet: true, told: known, guard: { whole: s.wholeSentences !== false, sounds: s.keepSounds !== false } });
       r.notes = [...told, ...(r.notes || [])];
+      // One drawn again in the same answer takes the place of its first try, which Undo never goes back to.
+      for (const a of actions) if (a.type === 'graphic' && a.src) { const was = drawn.get(a.name); if (was) await fsp.rm(path.join(dir, was.src), { force: true }); drawn.set(a.name, { src: a.src, fresh: was ? was.fresh : r.changes.some((c) => /^Motion graphic .* added at/.test(c)) }); if (drawn.get(a.name).fresh) r.changes = r.changes.map((c) => c.replace(/^(Motion graphic “.*”) changed at/, '$1 added at')); }
       for (const c of r.changes) step(c)(true);
       did.push(...r.changes);
       return r;
@@ -398,7 +410,7 @@ async function chat(editor, id, message, { model, files = [], picked = [], still
       `Media in the project: ${(await given.inProject(dir, film)).map((m) => `${m.src}${m.used ? '' : ' (not on the timeline)'}`).join(', ') || 'none'}`,
       brought.length ? `The person attached these to this message. They are copied into the project: ${brought.map((b) => `${b.src} (${b.facts})`).join(', ')}. Look at each before you answer.` : '', '</project>',
     ].filter(Boolean).join('\n');
-    const system = agent.SYSTEM.replace('REACH', () => agent.REACH[far]).replace('ASKFIRST', agent.ASK[s.editorChatApply] || agent.ASK.small).replace('STYLES', require('./caption-presets').PRESETS.map((p) => p.id).join('|')).replace('SOUNDS', () => Object.keys(ctx.sounds).join('|') || 'none here');
+    const system = agent.SYSTEM.replace('REACH', () => agent.REACH[far]).replace('ASKFIRST', agent.ASK[s.editorChatApply] || agent.ASK.small).replace('GRAPHICS', () => agent.GRAPHICS[s.graphicsMode] || agent.GRAPHICS.suggest).replace('STYLES', require('./caption-presets').PRESETS.map((p) => p.id).join('|')).replace('SOUNDS', () => Object.keys(ctx.sounds).join('|') || 'none here');
     const go = async (session, instead) => who.turn({ reach: far, keep: keptFrom(editor), box, system, session, model, signal, step, text: (t) => { mine.text = ownName(t); tell(); },
       message: instead || `${about}\n\n${session || !(meta.chat || []).length ? '' : `Said before in this chat:\n${remembered(meta.chat)}\n\n`}${message || 'I attached files. Look at them and say in a sentence or two what they are and what you could do with them here. Change nothing yet.'}` });
     let answer; reached = true;
@@ -452,7 +464,7 @@ async function settle(editor, id, before, did, steps) {
   editor.redos.delete(id);
   // One line for each thing it did: captions set three times are the last of them, and what it made by hand counts too.
   const hand = list.filter((x) => x.ok && /^(Made|Edited|Worked on|Put it on|Added something)/.test(x.text)).map((x) => x.text);
-  const about = (c) => (/^Captions/.test(c) ? 'captions' : c), all = [...did, ...hand];
+  const about = (c) => (/^Captions/.test(c) ? 'captions' : /^Motion graphic “.*?”/.exec(c)?.[0] || c), all = [...did, ...hand];
   const lines = all.filter((c, i) => !all.slice(i + 1).some((d) => about(d) === about(c)));
   return { steps: list, changes: lines.length > 1 ? lines.filter((c) => c !== 'Edited the timeline' || !did.length) : lines.length ? lines : ['Changed the timeline'] };
 }
@@ -519,7 +531,18 @@ async function length(editor, id) {
 async function transcript(editor, id) {
   const { doc, meta } = await load(editor, id), words = await wordsByFile(editor, meta);
   const ctx = context(editor, meta, editor.dir(id), words);
-  return { words: A.spoken(doc, ctx.length, ctx.wordsOf), length: A.duration(doc, ctx.length), end: A.endCard(doc)?.at };
+  return { words: A.spoken(doc, ctx.length, ctx.wordsOf), length: A.duration(doc, ctx.length), end: A.endCard(doc)?.at, people: editor.colored(meta) };
+}
+
+// Somebody else says these words: [{ src, i }], who: 0 is the one who talks most.
+async function fixWho(editor, id, list, who) {
+  const meta = editor.meta(id), all = await wordsByFile(editor, meta);
+  if (!Number.isInteger(who) || who < 0 || who > 4) return;
+  for (const c of meta.clips) {
+    const src = `assets/${c.name}.mp4`, mine = new Set(list.filter((x) => x.src === src).map((x) => x.i));
+    if (mine.size && all[src]) editor.core.api.shortWords(c.id, all[src].map((w, i) => (mine.has(i) ? { ...w, who } : w)));
+  }
+  if (/<track /.test(await fsp.readFile(path.join(editor.dir(id), 'film.html'), 'utf8'))) await editor.captions(id);
 }
 
 // A typo put right: the word is changed where the clip's words are kept, and the captions written again.
@@ -544,4 +567,4 @@ async function quiet(editor, id) {
 async function layoutLook(editor, id) { const { dir, meta, doc } = await load(editor, id); return look(editor, { id, meta, dir, doc, length: context(editor, meta, dir, {}).length }, facecam(editor, meta)); }
 async function reframePreview(editor, id, options) { const { dir, meta, doc } = await load(editor, id); return preview(editor, { meta, dir, doc, length: context(editor, meta, dir, {}).length }, options); }
 
-module.exports = { layoutLook, reframePreview, saved, length, transcript, fixWord, quiet, facecam, chat, now, stopChat, chats, newChat, openChat, answerPlan, perform, reshape, undo, arrow, handChanged, status, load };
+module.exports = { layoutLook, reframePreview, saved, length, transcript, fixWord, fixWho, quiet, facecam, chat, now, stopChat, chats, newChat, openChat, answerPlan, perform, reshape, undo, arrow, handChanged, status, load };

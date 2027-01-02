@@ -9,6 +9,7 @@ import { fileOf } from 'openfilm/kernel/media-links';
 import { mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { planGradeDelivery } from 'openfilm/kernel/seekable';
 import { clipEnd, frameCutRate, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { crispOf } from './look-filter.mjs';
 
 export class GradeDeliveryError extends Error {}
 
@@ -34,7 +35,7 @@ export function gradeShot(text) {
     if (clips.length > before && track.clips.some(c => kindOf(c) === 'still')) return null;
   }
   if (!clips.length || clips.some(c => kindOf(c) !== 'video'
-    || (c.style && (!lutsOf(c).length || !/^\s*--of-lut\s*:\s*(?:url\([^)]+\)\s*)+;?\s*$/i.test(c.style)))
+    || (c.style && (!lutsOf(c).length || crispOf(lutsOf(c)) || !/^\s*--of-lut\s*:\s*(?:url\([^)]+\)\s*)+;?\s*$/i.test(c.style)))
     // A Studio split preserves its frame rate. Volume automation belongs
     // to the separate sound mix. Fades, including clip fades, affect pixels.
     || (c.attrs && (!frameCutRate(c) || !Object.keys(c.attrs).every(k => k === 'data-openfilm-frame-cut')))

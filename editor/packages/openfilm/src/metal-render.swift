@@ -24,6 +24,14 @@ private struct Layer: Decodable {
     // What it fills the stage behind it with. Neither params nor a look with it: that alone shows. Neither footage nor a
     // photo, and it is a page of one colour.
     let behind: Behind?
+    // Nothing of its own, but what is under it graded.
+    let over: Over?
+}
+private struct Over: Decodable {
+    let grade: Int
+    let reach, gain, opacity: Float
+    /// Over the pages too.
+    let last: Bool
 }
 private struct Job: Decodable {
     let width, height: Int
@@ -675,7 +683,7 @@ private final class Renderer {
 
     /// Whether one pass draws a frame: plain footage, up to three clips of it, the lowest graded or not.
     private static func simple(_ layers: [Layer]) -> Bool {
-        layers.count <= 3 && layers.allSatisfy { $0.look == nil && $0.behind == nil } && layers.dropFirst().allSatisfy { $0.grade == nil }
+        layers.count <= 3 && layers.allSatisfy { $0.look == nil && $0.behind == nil && $0.over == nil } && layers.dropFirst().allSatisfy { $0.grade == nil }
     }
 
     /// Those, with the pages over them.
@@ -708,7 +716,7 @@ private final class Renderer {
     /// A clip's grade, for whatever draws it next.
     private func color(_ layer: Layer?, _ encoder: MTLComputeCommandEncoder) throws {
         var edges = SIMD4<UInt32>()
-        if let index = layer?.grade {
+        if let index = layer?.over?.grade ?? layer?.grade {
             guard grades.indices.contains(index) else { throw Failure.plan }
             let tables = try grades[index].tables()
             edges = tables.edges
@@ -729,7 +737,16 @@ private final class Renderer {
             guard let looks = job.looks, looks.indices.contains(index) else { throw Failure.plan }
             return looks[index]
         }
+        func filter(_ layer: Layer, _ over: Over) throws {
+            guard !isolated else { throw Failure.plan }
+            try color(layer, encoder)
+            try passes.looks.over(reach: over.reach, gain: over.gain, opacity: over.opacity, on: encoder, buffer, width: width, height: height)
+        }
         for layer in layers {
+            if let over = layer.over {
+                if !over.last { try filter(layer, over) }
+                continue
+            }
             // Its picture first: a photo's, or the next one of its footage.
             let first, second: MTLTexture, size: [Int], footage: (pixel: CVPixelBuffer, kind: Float)?
             if let still = layer.still {
@@ -781,6 +798,7 @@ private final class Renderer {
             encoder.setTexture(page, index: 0)
             row(encoder, buffer)
         }
+        for layer in layers { if let over = layer.over, over.last { try filter(layer, over) } }
         if isolated { passes.looks.straighten(encoder, buffer, width: job.width, height: job.height) }
     }
 

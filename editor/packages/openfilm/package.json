@@ -81,6 +81,7 @@
     "./kernel/brands": "./src/brands.mjs",
     "./kernel/roles": "./src/roles.mjs",
     "./kernel/seekable": "./src/seekable.mjs",
+    "./kernel/enhance": "./src/enhance.mjs",
     "./kernel/cover-crop": "./src/cover-crop.mjs",
     "./kernel/social-profiles": "./src/social-profiles.mjs",
     "./kernel/server/atomic": "./studio/server/atomic.mjs",

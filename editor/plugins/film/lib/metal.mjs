@@ -106,6 +106,7 @@ export const PHOTO = /\.(?:png|jpe?g|webp|gif|hei[cf])$/i;
 /** Whether the compositor can draw it. @param {import('./metal-layers.mjs').MetalLayer} layer @param {number} raster
  * @param {{ w: number, h: number }} size The delivery's. */
 export function drawable(layer, raster, { w, h }) {
+  if ('over' in layer) return true; // its table is made on its own (metal-timeline.mjs)
   try {
     if (layer.look) metalLook(layer.look, raster, [w, h]); else metalParams(layer, raster);
     if (layer.behind) metalBehind(layer.behind, layer.look ?? layer, raster, [w, h]);
@@ -114,12 +115,12 @@ export function drawable(layer, raster, { w, h }) {
 }
 
 /** @typedef {({ movie: number, params: number[], fit?: 'contain'|'fill' } | { movie: number, look?: number, size: [number, number] }
- *   | { still: number, look?: number } | {}) & { grade?: number, matrix?: number, behind?: Laid }} Drawn No look: only what is behind it shows. A page of
+ *   | { still: number, look?: number } | { over: { grade: number, reach: number, gain: number, opacity: number, last: boolean } } | {}) & { grade?: number, matrix?: number, behind?: Laid }} Drawn No look: only what is behind it shows. A page of
  *   one color is nothing else.
  * @typedef {Omit<NonNullable<ReturnType<typeof metalBehind>>, 'look'> & { look: number }} Laid */
 
 /** Whether plain footage hides all there is under it. @param {import('./metal-layers.mjs').MetalLayer | undefined} layer @param {[number, number]} stage */
-const covers = (layer, [w, h]) => !!layer && !layer.look && !layer.behind && layer.opacity === 1 && layer.blend === 'normal' && layer.clip === 'none' && layer.mask === 'none'
+const covers = (layer, [w, h]) => !!layer && !('over' in layer) && !layer.look && !layer.behind && layer.opacity === 1 && layer.blend === 'normal' && layer.clip === 'none' && layer.mask === 'none'
   && layer.fit !== 'contain' && layer.scale >= 1 && layer.box[0] <= 0 && layer.box[1] <= 0 && layer.box[0] + layer.box[2] >= w && layer.box[1] + layer.box[3] >= h;
 
 /** What a clip's picture goes through, by its file and the tables it says. @param {string} file @param {string[]} [luts] */
@@ -131,9 +132,9 @@ export const colorKey = (file, luts = []) => [file, ...luts].join('\0');
 /** @param {import('./metal-layers.mjs').MetalLayer[][]} layers @param {string} root @param {string} entry
  * @param {Set<string>} plain @param {number} fps @param {number} [scale]
  * @param {{ size: {w:number,h:number}, heic?: Map<string, string>, colors?: import('./metal-timeline.mjs').Colors, inks?: Map<string, string>,
- *   late?: Map<string, number>, ground?: import('./metal-layers.mjs').Ground }} [looks] The delivery's size, for a
+ *   late?: Map<string, number>, overs?: Map<string, { table: string, crisp: { reach: number, gain: number } | null }>, ground?: import('./metal-layers.mjs').Ground }} [looks] The delivery's size, for a
  *   compositor that draws looks, the picture read for each HEIC, how each clip's numbers become colors, the color of each
- *   flat page, by its clip, when a movie's first picture comes, and what the stage is under them all. */
+ *   flat page, by its clip, what each filter over the others does, when a movie's first picture comes, and what the stage is under them all. */
 export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
   /** @type {{file: string, times: number[]}[]} */
   const movies = [];
@@ -168,7 +169,7 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
   // Before a movie's first picture a Mac's browser shows none.
   const late = looks?.late?.size ? looks.late : null;
   /** @param {import('./metal-layers.mjs').MetalLayer} layer */
-  const begun = (layer) => !late || !!layer.look?.still || layer.time >= (late.get(source(layer.src)) ?? 0);
+  const begun = (layer) => !late || 'over' in layer || !!layer.look?.still || layer.time >= (late.get(source(layer.src)) ?? 0);
   /** @type {number[]} */
   let previous = [];
   const frames = layers.map(all => {
@@ -179,6 +180,14 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
     /** @type {Drawn[]} */
     const current = looks?.ground && !covers(frame[0], looks.ground.stage) ? filled(looks.ground.color, looks.ground.stage) : [];
     for (let layer of frame) {
+      if ('over' in layer) {
+        const how = looks?.overs?.get(layer.over);
+        if (!how) throw new Error('unsupported filter');
+        if (!(layer.opacity > 0)) continue;
+        const known = grades.findIndex(g => g.length === 1 && g[0] === how.table);
+        current.push({ over: { grade: known < 0 ? grades.push([how.table]) - 1 : known, reach: (how.crisp?.reach ?? 0) * scale, gain: how.crisp?.gain ?? 0, opacity: Math.min(1, layer.opacity), last: layer.last } });
+        continue;
+      }
       if (layer.look && 'flat' in layer) {
         const color = looks?.inks?.get(layer.id);
         if (!color) throw new Error('unsupported page');

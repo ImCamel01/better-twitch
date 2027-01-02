@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { tools, run, graphFromFile } = require('./tools');
+const { encodeWith } = require('./encoder');
 const { fileFor, factsOf, release } = require('./saves');
 const { clean } = require('./names');
 const E = require('./editor-model');
@@ -58,10 +59,7 @@ async function render({ doc, clips, texts, out, dir, width, height, fps, quality
   const args = (codec) => ['-hide_banner', '-nostdin', '-y', '-progress', 'pipe:1', '-nostats', ...inputs, fromFile, script, '-map', '[v]', '-map', '[a]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', ...codec,
     '-r', String(fps), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-t', f3(tm.total), '-movflags', '+faststart', out];
   const onLine = (l) => { const m = /^out_time_us=(\d+)/.exec(l); if (m) onPercent(Math.min(99, (m[1] / 1e6 / tm.total) * 100)); };
-  if (process.platform === 'darwin') {
-    try { return await run(tools.ffmpeg, args(['-c:v', 'h264_videotoolbox', '-q:v', HW[quality] || HW.high, '-allow_sw', '1']), { onLine, signal }); } catch (e) { if (signal?.aborted) throw e; }
-  }
-  return run(tools.ffmpeg, args(['-c:v', 'libx264', '-preset', 'veryfast', '-crf', SW[quality] || SW.high]), { onLine, signal });
+  return encodeWith((codec) => run(tools.ffmpeg, args(codec), { onLine, signal }), { mac: HW[quality] || HW.high, x264: SW[quality] || SW.high, quality, signal });
 }
 
 function editorApi(core) {

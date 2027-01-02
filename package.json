@@ -1,7 +1,7 @@
 {
   "name": "harvest",
   "productName": "Harvest",
-  "version": "0.24.0",
+  "version": "0.26.0",
   "description": "Live Twitch player, clipper and clip library.",
   "author": "ImCamel01",
   "private": true,

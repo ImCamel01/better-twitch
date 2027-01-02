@@ -92,7 +92,7 @@ const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfi
 /* the film's own modules a page loads beside the timeline: how a clip's sound is changed (film-doc.mjs imports it), its
    video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
-const PAGE_MODULES = new Set(['bt-captions.mjs', 'scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'ducking.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'layer-place.mjs', 'layer-mask.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
+const PAGE_MODULES = new Set(['bt-captions.mjs', 'scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'ducking.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'look-filter.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'layer-place.mjs', 'layer-mask.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
   'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-find.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs', 'vision-outline.mjs', 'avc-preview.mjs']);
 /* read as the host starts, as the timeline and film-doc.mjs above are: they are one set, each asking the others for what
    it needs by name, and one read later, after an update put new files in their place, asks the old ones for a name they
@@ -414,7 +414,9 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
       /* a video clip graded by LUTs (SPEC.md --of-lut): where to play it from, its graded copy (`src`, from the film's
          folder, as `of` is, and `from`, the source second its picture starts at), or null (as it is), `making` while
          its copy is made (`progress`, how far along, once told); `?of=` the video, `&lut=` each LUT, in order, all from
-         the film's folder, `&t=in,out` the part of it the clip plays, and what else is done to its picture (treatAsk) */
+         the film's folder, `&t=in,out` the part of it the clip plays, and what else is done to its picture (treatAsk);
+         `&unwanted`: no clip plays it so any more, and a copy that takes minutes need not be made to its end;
+         `?unwanted=others`, alone: a page has just been loaded, and those no page asks for from now on are not wanted */
       const base = path.slice(0, -'/__film/graded'.length);
       const of = query?.get('of') ?? '';
       const file = fileInRoot(root, `${base}/${of}`);
@@ -424,8 +426,9 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
       const answer = (/** @type {{ key: string, from?: number } | { making: true, progress?: number } | null} */ said) => res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' })
         .end(JSON.stringify(said && 'key' in said ? { src: `${of}?of-grade=${said.key}`, from: said.from ?? 0 }
           : { src: null, making: Boolean(said?.making), ...(said && 'progress' in said && Number.isFinite(said.progress) ? { progress: said.progress } : {}) }));
+      if (grade && query?.get('unwanted') === 'others') { void grade('', [], null, null, true); answer(null); return true; }
       if (!grade || !file || (!luts.length && !treat) || luts.some((lut) => !lut)) answer(null);
-      else void Promise.resolve(grade(file, /** @type {string[]} */ (luts), time.length === 2 && time.every(Number.isFinite) ? time : null, treat)).then(answer, () => answer(null));
+      else void Promise.resolve(grade(file, /** @type {string[]} */ (luts), time.length === 2 && time.every(Number.isFinite) ? time : null, treat, Boolean(query?.has('unwanted')))).then(answer, () => answer(null));
       return true;
     }
     return files(req, res, path, query);

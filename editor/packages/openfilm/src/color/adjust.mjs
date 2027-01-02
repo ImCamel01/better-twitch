@@ -506,7 +506,9 @@ export const isEmptyLayer = (text) => !text || elementsOf(text).length === 0;
 /* ───────────── the library's filters as files ───────────── */
 
 /** A filter's grade as the library writes it: tables are tone curves, outputs 0–1 over even inputs. */
-/** @typedef {{ mix?: number[], sat?: number, all?: number[], r?: number[], g?: number[], b?: number[] }} FilterGrade */
+/** `other`, `split`: a second mix and curves, for some colors instead of the first: how much of them a color gets goes by
+ * `split` (three weights of the color brought up by a power of 0.45, and an offset), eased from 0 to 1.
+ * @typedef {{ mix?: number[], sat?: number, all?: number[], r?: number[], g?: number[], b?: number[], other?: { mix: number[], r: number[], g: number[], b: number[] }, split?: number[] }} FilterGrade */
 
 const FILTER = /^filter-(.+)-(\d{1,3})\.ctf$/;
 const SAMPLES = 17;
@@ -552,6 +554,23 @@ export function filterAt(grade, amount) {
   return { mix, sat, curves };
 }
 
+/** What a filter of two parts (`other`) makes of a color, `amount` of the way from leaving it. @param {FilterGrade} grade @param {number} amount */
+export function splitFilter(grade, amount) {
+  const k = clamp01(amount), { other, split } = grade;
+  if (!other || !split) throw new Error('a filter of one part');
+  const part = (/** @type {{ mix?: number[], r?: number[], g?: number[], b?: number[] }} */ p, /** @type {number[]} */ v) => [p.r, p.g, p.b].map((curve, i) => {
+    const m = (p.mix ?? IDENTITY_MIX).slice(i * 4, i * 4 + 4);
+    return at(curve, clamp01(m[0] * v[0] + m[1] * v[1] + m[2] * v[2] + m[3]));
+  });
+  return (/** @type {number[]} */ v) => {
+    const t = clamp01(split[3] + v.reduce((sum, x, i) => sum + split[i] * clamp01(x) ** 0.45, 0)), much = t * t * (3 - 2 * t);
+    const one = part(grade, v), two = part(other, v);
+    return v.map((x, i) => lerp(x, lerp(one[i], two[i], much), k));
+  };
+}
+/** How fine the table of one is. */
+const SPLIT_SIZE = 33;
+
 /**
  * A filter's file: a color transform made for the screen, of the three operations an SVG filter draws exactly (a
  * matrix with its offsets, the ASC CDL's saturation, clamped, and a 1D LUT a channel).
@@ -561,6 +580,21 @@ export function filterCtf(id, title, grade, amount) {
   const f = filterAt(grade, amount);
   const esc = (/** @type {string} */ s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const ops = [];
+  if (grade.other) {
+    /* two parts are no one matrix and curve: the whole of it as a table, blue fastest */
+    const made = splitFilter(grade, amount), n = SPLIT_SIZE, rows = [];
+    for (let r = 0; r < n; r++) for (let g = 0; g < n; g++) for (let b = 0; b < n; b++) rows.push(made([r, g, b].map((v) => v / (n - 1))).map((v) => round(v, 1e4)).join(' '));
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<ProcessList version="2.5" id="${esc(id)}" name="${esc(title)}">
+    <Description>${esc(title)}, ${Math.round(clamp01(amount) * 100)} %: Harvest's library filter ${esc(id)}, made for the screen (after a clip's output)</Description>
+    <LUT3D name="look" inBitDepth="32f" outBitDepth="32f" interpolation="tetrahedral">
+        <Array dim="${n} ${n} ${n} 3">
+${rows.join('\n')}
+        </Array>
+    </LUT3D>
+</ProcessList>
+`;
+  }
   if (f.mix) {
     ops.push(`    <Matrix name="mix" inBitDepth="32f" outBitDepth="32f">
         <Array dim="3 4">${f.mix.join(' ')}</Array>

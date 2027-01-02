@@ -46,10 +46,19 @@ function BrandPick({ value, onChange }) {
 }
 
 
+// How loud everything but the voices is. Kept when the slider is let go.
+function GameSound({ value, onChange }) {
+  const [now, setNow] = useState(value), done = () => now !== value && onChange(now);
+  useEffect(() => setNow(value), [value]);
+  return <label className="auto-game" title={pref('gameSound').help}><input type="range" aria-label={pref('gameSound').name} min={0} max={100} step={5} value={now} onChange={(e) => setNow(Number(e.target.value))} onPointerUp={done} onKeyUp={done} onBlur={done} /><span className="num">{now === 100 ? 'As it is' : now ? `${now}%` : 'Voices only'}</span></label>;
+}
+
 // ---------- what the captions look like ----------
 const SAMPLE = ['wait', 'that', 'was', 'insane'], SAY = 0.42;
-function say(ctx, look, words, t, at) {
-  const s = captionLook(look), said = words?.length > 1 ? words : SAMPLE, list = said.slice(0, Math.min(said.length, Math.max(2, Math.min(4, look.words || s.words)))).map((text) => ({ text }));
+// people: the sample is said by one person and then by another, each in their color.
+function say(ctx, look, words, t, at, people) {
+  const s = captionLook(look), said = words?.length > 1 ? words : SAMPLE, list = said.slice(0, Math.min(said.length, Math.max(2, Math.min(4, look.words || s.words)))).map((text) => ({ text })), who = people ? Math.floor(t / (list.length * SAY + 0.9)) % 2 : 0;
+  if (who) list.forEach((w) => { w.who = who; });
   return drawCaptionLook(ctx, s, (look.size || 1) * (at.fit || 1), list, stateOf(s, { from: 0, words: list.map((w, k) => ({ ...w, from: k * SAY })) }, t % (list.length * SAY + 0.9)), at);
 }
 function Tile({ look, name, words, on, onPick }) {
@@ -71,9 +80,9 @@ function Tile({ look, name, words, on, onPick }) {
   return <button className="auto-look" aria-pressed={on} onClick={onPick} title={name}><canvas ref={ref} width={256} height={144} /><span>{name}</span></button>;
 }
 // The first picked clip's picture in the shape that was picked, with the captions as they are now.
-function Sample({ clip, shape, look, words }) {
+function Sample({ clip, shape, look, words, people }) {
   const { base } = useApp(), ref = useRef(), now = useRef({}), [W, H] = dims({ shape });
-  now.current = { look, words };
+  now.current = { look, words, people };
   useEffect(() => {
     const img = new Image(), still = matchMedia('(prefers-reduced-motion: reduce)').matches; let raf, last = 0, ready = false;
     if (clip) img.src = `${base}/thumb/${clip.id}`;
@@ -84,7 +93,7 @@ function Sample({ clip, shape, look, words }) {
       if (!c || ms - last < 50) return;
       last = ms; c.setTransform(ref.current.width / W, 0, 0, ref.current.height / H, 0, 0); c.fillStyle = '#1f1f22'; c.fillRect(0, 0, W, H);
       if (img.naturalWidth) { const k = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k; c.drawImage(img, (W - w) / 2, (H - h) / 2, w, h); }
-      if (ready && now.current.look) say(c, now.current.look, now.current.words, still ? SAY * 1.6 : ms / 1000, { W, H, y: now.current.look.y ?? 0.66 });
+      if (ready && now.current.look) say(c, now.current.look, now.current.words, still ? SAY * 1.6 : ms / 1000, { W, H, y: now.current.look.y ?? 0.66 }, now.current.people);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -126,12 +135,15 @@ export function Options({ picked, find, setFind, onBack, onMake, blocked }) {
           <Row name="Type of stream"><select aria-label="Type of stream" value={now.autoStream} onChange={(e) => setSettings({ autoStream: e.target.value })}>{pref('autoStream').options.map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select>
             {/* A brand brings its own captions, so a style picked before gives way to it. */}
             <BrandPick value={now.autoBrand} onChange={(v) => setSettings({ autoBrand: v, ...(v && now.autoCaptionStyle !== 'off' ? { autoCaptionStyle: 'auto' } : {}) })} /></Row>
+          <Row name="Language" hint={settings.captionLanguage === 'other' ? 'More mistakes. 290 MB, once' : 'Spoken in the video'}><select aria-label={pref('captionLanguage').name} title={pref('captionLanguage').help} value={settings.captionLanguage} onChange={(e) => setSettings({ captionLanguage: e.target.value })}>{pref('captionLanguage').options.map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select></Row>
+          <Row name="Game sound" hint={settings.gameSound < 100 ? 'Laughs get quieter too' : 'Behind the voices'}><GameSound value={settings.gameSound} onChange={(gameSound) => setSettings({ gameSound })} /></Row>
           <section className="auto-caps"><header><h2>Captions</h2><span className="grow" /><button className="ghost" disabled={!caps.value} title={caps.value ? 'Font, size, colors, position, words shown' : 'Captions are off'} onClick={() => setDialog('adjust')}><SlidersHorizontal size={16} />Adjust captions</button><button className="ghost" onClick={() => setDialog('styles')}>See all {PRESETS.length}</button></header><div className="auto-looks">{tiles.map((id) => { const x = known.get(id), on = caps.choice === id; return <Tile key={id} name={x.name} look={on && caps.value ? caps.value : x.look} words={words} on={on} onPick={() => !on && caps.pick(id)} />; })}<button className="auto-look off" aria-pressed={caps.choice === 'off'} onClick={() => caps.pick('off')}><i><X size={20} /></i><span>Off</span></button></div></section>
           {caps.value && <Row name="Where captions go" hint={caps.spotHint}><div className="seg" role="group" aria-label="Where captions go">{SPOT_NAMES.map(([k, l]) => <button key={k} aria-pressed={k === caps.spot} onClick={() => caps.setSpot(k)}>{l}</button>)}</div></Row>}
+          {caps.value && <Row name="Caption colors" hint="When more people talk"><div className="seg" role="group" aria-label={pref('captionSpeakers').name} title={pref('captionSpeakers').help}>{[[false, 'Same for everyone'], [true, 'One for each person']].map(([v, l]) => <button key={l} aria-pressed={v === !!settings.captionSpeakers} onClick={() => setSettings({ captionSpeakers: v })}>{l}</button>)}</div></Row>}
           <Row name="Find moments" hint="Optional"><input value={find} maxLength={500} onChange={(e) => setFind(e.target.value)} placeholder='Like "every time he loses it at chat"' aria-label="Find moments (optional)" /></Row>
       </div>
     </div>
-    <aside><Sample clip={clip} shape={now.autoFormat} look={caps.value} words={words} /><p className="dim">Live preview, from your video</p></aside></div>
+    <aside><Sample clip={clip} shape={now.autoFormat} look={caps.value} words={words} people={settings.captionSpeakers} /><p className="dim">Live preview, from your video</p></aside></div>
     <footer className="auto-bar"><button className="ghost" onClick={onBack}><ArrowLeft size={17} />Back</button><span className="grow" />
       <span className="dim auto-sum">{blocked || `${plural(picked.length, 'video')}, ${count ? `up to ${count} ` : ''}${shape} video${one ? '' : 's'}${picked.length > 1 && count ? ' each' : ''}, ${style ? style.name : caps.value ? `${caps.name} captions` : 'no captions'}`}</span>
       <button className="primary auto-go" disabled={!!blocked} onClick={onMake}><WandSparkles size={18} />Make clips</button></footer>

@@ -93,7 +93,7 @@ export async function backgroundWindows({ film, a, b, rate, config, signal }, { 
     const basic = ['src', 'id', 'at', 'time', 'volume', 'speed'];
     const span = c => Math.min(to, c.end) - Math.max(from, c.at);
     const ordinary = row => Object.keys(row).every(k => basic.includes(k)
-      || (k === 'style' && /^\s*--of-lut\s*:\s*(?:url\([^)]+\)\s*)+;?\s*$/i.test(row.style))
+      || (k === 'style' && /^\s*--of-lut\s*:\s*(?:url\([^)]+\)\s*)+;?\s*$/i.test(row.style) && !/filter-4k-/.test(row.style))
       || (k === 'attrs' && Object.keys(row.attrs).every(name => name === 'data-openfilm-frame-cut'))
       || (k === 'overrides' && row.overrides.every(o => Object.keys(o).every(name => name === 'volume' || name === 'audio'))));
     // Rank before checking for overlapping tracks. On a long series of

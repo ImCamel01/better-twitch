@@ -1,5 +1,5 @@
-// A model that is downloaded once, the first time it is needed, and then kept: the caption model (speech.js) and the sound model
-// (sounds.js). Both come packed from sherpa-onnx's own releases.
+// A model that is downloaded once, the first time it is needed, and then kept: the caption models (speech.js), the sound model
+// (sounds.js) and the voice models (voices.js). They come from sherpa-onnx's own releases, packed or as one file.
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
@@ -9,7 +9,7 @@ const { pipeline } = require('stream/promises');
 const { run } = require('./tools');
 
 class Model {
-  // about: { home, name, dir?, url, needed: [files], called, sha256?, drop: [what isn't kept] }
+  // about: { home, name, dir?, url, needed: [files], called, file? (the name of a model that is one file, not packed), sha256?, drop: [what isn't kept] }
   // onState({ state: 'download' | 'unpack' | 'ready' | 'none' | 'failed', percent?, total?, error? })
   constructor(about, onState = () => {}) { Object.assign(this, about); this.dir = about.dir || path.join(this.home, this.name); this.onState = onState; }
 
@@ -36,10 +36,12 @@ class Model {
       await pipeline(Readable.fromWeb(r.body), count, fs.createWriteStream(pack), { signal: this.abort.signal });
       if (total && got !== total) throw new Error(`The ${called} download stopped early. Try again.`);
       if (this.sha256 && sum.digest('hex') !== this.sha256) throw new Error(`The ${called} that came isn't the one expected, so it wasn't used.`);
+      if (this.file) { await fsp.mkdir(path.join(tmp, this.name)); await fsp.rename(pack, path.join(tmp, this.name, this.file)); } else {
       this.onState({ state: 'unpack', percent: 100 });
       // Windows, macOS and Linux all come with a tar that reads this. Windows needs its own copy, not one from a shell.
       const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
       await run(tar, ['-xjf', pack, '-C', tmp], { signal: this.abort.signal });
+      }
       for (const f of this.drop || []) await fsp.rm(path.join(tmp, this.name, f), { recursive: true, force: true });
       await fsp.rm(this.dir, { recursive: true, force: true });
       await fsp.rename(path.join(tmp, this.name), this.dir);

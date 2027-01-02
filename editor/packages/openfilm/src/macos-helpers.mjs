@@ -12,6 +12,7 @@ const run = promisify(execFile);
 const sourceDir = fileURLToPath(new URL('.', import.meta.url));
 const sources = {
   'openfilm-camera': ['macos-camera.swift'],
+  'openfilm-enhance': ['macos-enhance.swift'],
   'openfilm-grade': ['metal-grade.swift', 'metal-grade-shader.swift'],
   'openfilm-metal': ['metal-render.swift', 'metal-reader.swift', 'metal-colors.swift', 'metal-looks.swift'],
   'openfilm-see': ['macos-see.swift'],
@@ -39,6 +40,9 @@ export function swiftHelpers(arch) {
 export async function macExecutable(name) {
   const install = process.env.OPENFILM_INSTALL_DIR;
   if (install) return resolve(install, 'Contents', 'Resources', 'runtime', name);
+  // Harvest: made when the app was built (scripts/build-editor.mjs), so a Mac without Apple's developer tools has them too.
+  const made = join(sourceDir, 'helpers', process.arch, name);
+  if (existsSync(made)) return made;
   const helper = swiftHelpers(process.arch).find(h => h.name === name);
   if (!helper) throw new Error(`Unknown macOS helper ${name}`);
   const code = await Promise.all(helper.files.map(file => readFile(join(sourceDir, file))));

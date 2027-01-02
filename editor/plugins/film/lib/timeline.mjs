@@ -8,9 +8,10 @@ import { scrubWindows } from './scrub-window.mjs';
 import { duckedLevels, maySpeak, meets, spokenAt } from './ducking.mjs';
 import { override, restore } from './overrides.mjs';
 import { CAPTION_BASE_CSS, cueCss, cueLayout, cueNodes, cuePlain, indexCues, readVtt, regionBox, subtitleLayout } from './captions.mjs';
-import { captionCanvas } from './bt-captions.mjs';
+import { captionCanvas, changesAt } from './bt-captions.mjs';
 import { followVideo, captureBeautyPortrait, clearVideoEffects, drawVideoEffects, effectsPicture, hideVideoEffects, suspendVideoEffects, retryVideoEffects, videoEffectsHeld, videoEffectsOn, videoEffectsShown, videoEffectsState, setVideoPreview, clearVideoAnalysisCache, findPeople, forgetPeople, peopleIn, peopleState } from './video-effects.mjs';
 import { LIVE_SIDE, clearVideoLut, drawPictureLut, drawVideoLut, gradeForEffects, lutDrawn, lutPicture, lutShown, setVideoSplit, hideVideoLut } from './video-lut.mjs';
+import { crispOf } from './look-filter.mjs';
 import { FINISHED, clearFinish, drawFinish, finishFilter, layerFinish } from './finish.mjs';
 import { drawPlace } from './layer-mask.mjs';
 import { placesOf } from './layer-place.mjs';
@@ -541,10 +542,18 @@ let keyframesFinished = FINISHED.test(JSON.stringify(filmKeyframes));
 let keyframesMask = MASK_MOVES.test(JSON.stringify(filmKeyframes));
 /* whether they move a color (color-motion.mjs) */
 let keyframesColor = COLOR_MOVES.test(JSON.stringify(filmKeyframes));
+/** How crisp the library's filter on video clip `c` makes it at `t`, as strong as its keyframes say there; null: not at all. */
+function crispAt(c, t) {
+  const style = c.kind === 'video' ? colorRow(c).style : null;
+  if (typeof style !== 'string' || !style.includes('filter-')) return null;
+  const strong = c.color?.motion.parts.includes('filter') ? c.color.motion.at(t - c.at).filter?.[0] : null;
+  return crispOf(lutsOf(colorRow(c)), strong == null ? undefined : strong / 100);
+}
 /** A clip's finish (SPEC §1: --of-sharpen, --of-clarity, --of-grain, --of-vignette), and its mask, as they are at `t`. */
 function finishAt(c, t) {
   const may = headFinished || keyframesFinished || FINISHED.test(c.css ?? '');
-  const finished = may ? drawFinish(c, stage, t) : clearFinish(c);
+  c.crisp = crispAt(c, t);
+  const finished = may || c.crisp ? drawFinish(c, stage, t) : clearFinish(c);
   /* its mask, where it is at `t` (SPEC §1: --mask-x…) */
   const masked = (keyframesMask && c.moves) || MASK_MOVES.test(c.css ?? '') ? drawMask(c, stage) : clearMask(c);
   if (finished || masked) filtersOn(c);
@@ -2955,6 +2964,13 @@ function pollGrade(ask) {
   if (polling.has(ask)) return;
   polling.add(ask);
   const again = async () => {
+    /* an undo, or its clip gone or changed: not asked any more, and one that takes minutes need not be made */
+    if (!ungraded && !clips.some((c) => c.kind === 'video' && gradeAsk(c.row) === ask)) {
+      polling.delete(ask);
+      gradeState.delete(ask);
+      if (new URLSearchParams(ask).has('enhance')) void askGrade(`${ask}&unwanted=1`);
+      return;
+    }
     const said = await askGrade(ask);
     heard(ask, said);
     if (said?.making) { setTimeout(again, GRADE_POLL_MS); return; }
@@ -4998,12 +5014,15 @@ function captionPlan(boundary) {
     sheets.add(css.sheet);
     for (const name of classesOf(cues)) names.add(name);
     let past = false, future = false;
+    const presets = new Set();
     for (const rule of css.sheet.cssRules) {
       // Only rules confined to the cue and independent of the underlying picture. In particular a
       // transition, CSS animation or animated image can change between two word timestamps.
       if (!(rule instanceof CSSStyleRule) || rule.cssRules.length
         || /(?:url|image-set|paint|random)\(/i.test(rule.style.cssText)) return null;
-      if (rule.style.getPropertyValue('--bt-preset')) return null;
+      /* Harvest: a style of the app's own is drawn on a canvas, which changes at times known beforehand */
+      const preset = rule.style.getPropertyValue('--bt-preset').trim();
+      if (preset) presets.add(preset);
       for (const property of rule.style) {
         if (/^(?:animation-|transition-|backdrop-filter|mix-blend-mode)/.test(property)) return null;
         if (['--in', '--out', '--loop'].includes(property) && rule.style.getPropertyValue(property).trim() !== 'none') return null;
@@ -5036,12 +5055,16 @@ function captionPlan(boundary) {
         changes.add(boundary(cue.start));
         changes.add(boundary(cue.end));
         if (past || future) words(cueNodes(cue.text));
+        if (presets.size) for (const at of changesAt([...presets], cue.start, timesOf(cueNodes(cue.text)))) if (at > cue.start && at < cue.end) changes.add(boundary(at));
       }
     }
     tracks.push({ track: ti, src, el, changes: [...changes].sort((a, b) => a - b) });
   }
   return { tracks, sheets, names };
 }
+
+/** The seconds a caption's words are said at. */
+const timesOf = (nodes) => nodes.flatMap((n) => [...(n.t != null ? [n.t] : []), ...(n.type === 'tag' ? timesOf(n.children) : [])]);
 
 const noCues = new Set();
 /** The caption tracks at film second t: the cues on now shown, their words past and future, their animations at their own time. */
@@ -5628,7 +5651,7 @@ window.__filmEditor = {
     /** What a clip's colors go through before its CSS: its LUTs as written, and what else is done to its picture. Null for a color that moves, or a layer of one that works in a part of the picture. */
     colorOf(c) {
       const luts = c.kind === 'video' ? lutsOf(c.row) : pictureLutsOf(c.row);
-      return c.color || (c.kind === 'video' && copyLutsOf(c.row, filmKeyframes).length !== luts.length) ? null : { luts, treat: treatOf(c.row) };
+      return c.color || (c.kind === 'video' && copyLutsOf(c.row, filmKeyframes).length !== luts.length) ? null : { luts, treat: treatOf(c.row), crisp: c.kind === 'video' ? crispOf(luts) : null };
     },
     /** What lies behind a clip's picture as its CSS is now, null for nothing (video-fill.mjs). */
     behind: c => fillNow(c, stage),
@@ -5640,13 +5663,14 @@ window.__filmEditor = {
      * Where a video clip's processed copy stands (its grade, its steadying, its noise: SPEC.md --of-lut, --of-stabilize, --of-denoise): `making`
      * (how far along, 0–1, once the host can tell), `ready` (`src`, its address, and `from`, the second of the video it
      * begins at), or `failed` (it plays as it is); null when it has none. `moved`: its picture is not where the video has
-     * it (steadied). Asked of one not asked for yet (a clip far from the playhead), its copy is begun.
+     * it (steadied). Asked of one not asked for yet (a clip far from the playhead), its copy is begun; `again`: one that failed too.
      */
-    processed(id) {
+    processed(id, again = false) {
       const c = clips.find((x) => x.id === id);
       if (!c || c.kind !== 'video') return null;
       const ask = gradeAsk(c.row);
       if (!ask) return null;
+      if (again && gradeState.get(ask)?.phase === 'failed') gradeState.delete(ask);
       const state = gradeState.get(ask), moved = Boolean(treatOf(c.row)?.steady);
       if (state) return { ...state, moved };
       void gradeOf(ask);
@@ -5883,6 +5907,13 @@ window.__filmEditor = {
     return null;
   },
 };
+
+/* clips drawn sharper by AI are made wherever the playhead is; what an earlier page of the film asked for and none here
+   wants (an undo loads the page again) is not made to its end */
+if (LIVE_PREVIEW()) void Promise.resolve(loading).then(() => {
+  for (const c of clips) if (c.kind === 'video' && treatOf(c.row)?.enhance) { const ask = gradeAsk(c.row); if (ask) void gradeOf(ask); }
+  void askGrade('unwanted=others');
+}, () => {});
 
 if (!window.filmHost) {
   await loading;

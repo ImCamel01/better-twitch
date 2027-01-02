@@ -13,7 +13,7 @@ type Strong = keyof typeof STRENGTH;
 const STEADY_STEPS = [['least', 20], ['usual', 50], ['most', 100]] as const;
 const NOISE_STEPS = [['weak', 25], ['medium', 50], ['strong', 85]] as const;
 /** What the host makes a copy of the clip for: when one of these changes, another is being made. */
-const TREATED = ['--of-stabilize', '--of-stabilize-crop', '--of-denoise', '--of-deflicker', '--of-motion-blur', '--of-slow-motion'] as const;
+const TREATED = ['--of-enhance', '--of-stabilize', '--of-stabilize-crop', '--of-denoise', '--of-deflicker', '--of-motion-blur', '--of-slow-motion'] as const;
 
 /** A strength as a clip's style says it: 1–100, or null when it is off. */
 const strengthOf = (prop: Strong) => (read: LookRead): number | null => {

@@ -10,12 +10,15 @@
  * @typedef {{ id: string, src: string, time: number, luts?: string[], behind?: Behind, flat?: boolean, look: import('./metal-look.mjs').Looks }} LookLayer
  *   `flat`: a page of one color, over the whole stage
  * @typedef {import('./metal-look.mjs').Behind} Behind
- * @typedef {PlainLayer | LookLayer} MetalLayer
- * @typedef {{a: number, b: number, id: string, kind: string, track: number, src: string, luts?: string[], blocked?: boolean, moving?: boolean, changes?: number[],
+ * @typedef {{ id: string, src: string, time: number, over: string, opacity: number, last: boolean, luts?: undefined, behind?: undefined, look?: undefined }} OverLayer
+ *   A filter of the library over all that is under it, as its backdrop-filter says; `last`: over the pages too.
+ * @typedef {PlainLayer | LookLayer | OverLayer} MetalLayer
+ * @typedef {{a: number, b: number, id: string, kind: string, track: number, src: string, luts?: string[], blocked?: boolean, moving?: boolean, changes?: number[], over?: string,
  *   tried?: MetalLayer[] | null, fills?: MetalLayer[] | null}} MetalWindow `tried`: a clip at its start, its middle and its end,
- *   null when it is none the compositor knows; `fills`: a page that would cover the stage, were it of one color, the same way
- * @typedef {{ captions?: boolean, looks?: boolean, live?: boolean }} MetalHow What the caller's compositor draws besides
+ *   null when it is none the compositor knows; `over`: a filter of the library over what is under it, what it says; `fills`: a page that would cover the stage, were it of one color, the same way
+ * @typedef {{ captions?: boolean, looks?: boolean, live?: boolean, overs?: boolean }} MetalHow What the caller's compositor draws besides
  *   plain footage: captions over it, and the looks only the Mac's has (a fade, a photo, a turned box: metal-look.mjs).
+ *   `overs`: filters on tracks of their own too.
  *   `live`: a tab draws each frame of the pages while it is composed, whatever they look like. Windows reads its layers here too.
  * @typedef {string[]} Flat The clips that are pages of one color: pictures of their own, wherever they lie.
  * @typedef {{ color: string, stage: [number, number] }} Ground What the stage is under its clips, where that is not black.
@@ -23,7 +26,7 @@
 
 /** @param {{first: number, last: number, fps: number, end: number, scan: boolean, tries?: boolean, flat?: Flat} & MetalHow} how
  * @returns {{ frames: MetalLayer[][], overlay: boolean, ground?: Ground } | MetalWindow[] | null} */
-function readLayers({ first, last, fps, end, scan, tries, captions, looks, live, flat = [] }) {
+function readLayers({ first, last, fps, end, scan, tries, captions, looks, live, overs, flat = [] }) {
   const W = /** @type {any} */ (window);
   const stage = W.__filmEditor?.stage;
   if (!stage) return null;
@@ -163,6 +166,17 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
     return el.tagName !== 'VIDEO' || !!c.el.controls || !!c.el.poster || (!looks && (!['cover', 'contain', 'fill'].includes(css.objectFit)
       || !['normal', 'screen'].includes(css.mixBlendMode)));
   };
+  /** What a filter of the library on a track of its own does to all that is under it (library-clips.ts isFilterLayer); empty: it is none, or more than that. */
+  const overOf = (/** @type {any} */ c) => {
+    if (!overs || c.kind !== 'page' || c.node !== c.el || c.moves || c.row.overrides?.length || !/(?:^|\/)saved\/openfilm\/(?:filters-|community-v\d+-filter-)[^/]+\/layer\.html$/.test(c.row.src ?? '')
+      || !(c.span.speed > 0) || !(c.end > c.at) || c.css !== (c.row.style ?? '') || (unsupported && c.el.matches(unsupported)) || (filtered && c.el.matches(filtered))) return '';
+    style.cssText = c.row.style ?? '';
+    if ([...style].some(p => p !== 'backdrop-filter')) return '';
+    const css = getComputedStyle(c.el), r = c.el.getBoundingClientRect();
+    return /^url\("data:image\/svg\+xml,[^"]*#openfilm-look"\)$/.test(css.backdropFilter) && !r.x && !r.y && r.width === width && r.height === height
+      && css.mixBlendMode === 'normal' && css.maskImage === 'none' && css.clipPath === 'none' && css.borderRadius === '0px' && css.animationName === 'none'
+      && (c.faded || css.opacity === '1') ? css.backdropFilter : '';
+  };
   const masking = ['maskImage', 'maskSize', 'maskRepeat', 'maskPosition', 'webkitMaskPositionX', 'webkitMaskPositionY'];
   const looking = ['translate', 'rotate', 'transformOrigin', 'filter', ...masking];
   const animated = ['offset', 'computedOffset', 'easing', 'composite', 'scale', 'opacity', 'clipPath', ...(looks ? looking : [])];
@@ -247,7 +261,13 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
         || !/^border-box(, border-box)*$/.test(css.maskClip) || !/^border-box(, border-box)*$/.test(css.maskOrigin)
         || (css.animationName !== 'none' && !animations.length)) return null;
       const m = new DOMMatrixReadOnly(css.transform);
-      const blend = css.mixBlendMode, filter = css.filter, mask = css.maskImage;
+      // What the library's filter on a clip makes crisper is a filter of the page's (finish.mjs), there once the clip was shown.
+      const crisp = looks && c.kind === 'video' ? stage.colorOf(c)?.crisp : null;
+      // Read again at every frame: an animation moves it.
+      const ownNow = () => (crisp ? css.filter.replace(/^url\("#of-finish-\d+"\) ?/, '') || 'none' : css.filter);
+      const filterNow = () => { const own = ownNow(); return crisp ? `crisp(${crisp.reach * Math.max(width, height) / 1920}px ${crisp.gain})${own === 'none' ? '' : ' ' + own}` : own; };
+      const filter = filterNow();
+      const blend = css.mixBlendMode, mask = css.maskImage;
       if (page) {
         // The separate browser page paints its real placement, opacity and local animation clock.
         if (!m.is2D || m.b || m.c || !(m.a > 0 && m.d > 0) || blend !== 'normal' || filter !== 'none' || css.clipPath !== 'none' || mask !== 'none') return null;
@@ -263,7 +283,7 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
       const room = border && css.boxSizing === 'content-box' ? 2 * border.width : 0;
       const x = m.e, y = m.f, w = parseFloat(css.width) + room, h = parseFloat(css.height) + room;
       if (!(w > 0 && h > 0)) return null;
-      const dressed = border || outline || css.boxShadow !== 'none' || css.borderRadius !== '0px' || /blur|drop-shadow/.test(filter);
+      const dressed = border || outline || css.boxShadow !== 'none' || css.borderRadius !== '0px' || /blur|drop-shadow|crisp/.test(filter);
       const dress = { view: css.getPropertyValue('object-view-box'), radius: [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius],
         shadow: css.boxShadow, border, outline: outline && { ...outline, offset: parseFloat(css.outlineOffset) } };
       // Footage upright in its box, sized about its middle, at most cut to a shape.
@@ -283,7 +303,7 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
         for (const animation of animations) animation.currentTime = stage.animationTime(c, animation, local);
         const time = c.kind === 'still' || even ? 0 : Math.floor((stage.source(c, at(f)) + nudge) * 1e6 + 1e-3);
         if (!Number.isSafeInteger(time) || time < 0) return null;
-        const back = filled ? stage.behind(c) : null, behind = back && { behind: { ...back, stage: [width, height], filter: css.filter } };
+        const back = filled ? stage.behind(c) : null, behind = back && { behind: { ...back, stage: [width, height], filter: ownNow() } };
         if (!plain) {
           const matrix = placed(css, w, h);
           if (!matrix) return null;
@@ -291,7 +311,7 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
           if (even && (b || m || !(a > 0 && d > 0) || e > 0 || f0 > 0 || e + a * w < width || f0 + d * h < height
             || css.filter !== 'none' || css.clipPath !== 'none' || css.maskImage !== 'none')) return null;
           layers.push({ id: c.id, src: row.src, time, ...luts, ...behind, ...(even ? { flat: true } : {}), look: { still: c.kind === 'still' || even, natural: even ? [1, 1] : [c.nw, c.nh], box: [w, h], matrix, fit,
-            position: css.objectPosition, opacity: Number(css.opacity) * stage.gain(c, at(f)), blend, filter: css.filter, clip: css.clipPath,
+            position: css.objectPosition, opacity: Number(css.opacity) * stage.gain(c, at(f)), blend, filter: filterNow(), clip: css.clipPath,
             mask: css.maskImage, meets: css.maskComposite, tile: [css.maskSize, css.maskPosition, css.maskRepeat], ...dress,
             ...(/^[xy] /.test(css.rotate) ? { deep: true } : {}) } });
           continue;
@@ -299,7 +319,7 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
         const scale = css.scale === 'none' ? 1 : Number(css.scale);
         if (!(scale > 0 && Number.isFinite(scale))) return null;
         layers.push({ id: c.id, src: row.src, time, ...luts, ...behind, box: [x, y, w, h], position: [u, v],
-          ...(fit === 'cover' ? {} : { fit }), scale, opacity: Number(css.opacity) * stage.gain(c, at(f)), blend, filter, clip: css.clipPath, mask });
+          ...(fit === 'cover' ? {} : { fit }), scale, opacity: Number(css.opacity) * stage.gain(c, at(f)), blend, filter: filterNow(), clip: css.clipPath, mask });
       }
       return layers;
     } finally {
@@ -312,6 +332,8 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
   if (scan) return [...overlays, ...active.flatMap(({ c, a, b }) => {
     /** @type {MetalWindow} */
     const window = { a, b, id: c.id, kind: c.kind, track: c.track, src: c.row.src, ...lutsOf(c) };
+    const over = overOf(c);
+    if (over) return [{ ...window, kind: 'over', over }];
     if (blocked(c)) return [{ ...window, blocked: true }];
     const some = [...new Set([a, (a + b) >> 1, b - 1])];
     if (tries && (c.kind === 'video' || c.kind === 'still')) return [{ ...window, tried: layersOf(c, some) }];
@@ -328,14 +350,17 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
   const front = new Float64Array(last - first).fill(Infinity);
   let footage = false, overlay = !!text;
   const even = (/** @type {any} */ c) => c.kind === 'page' && flat.includes(c.id);
+  /** The filters over what is under them, by their clips. @type {Map<any, string>} */
+  const filters = new Map(active.flatMap(({ c }) => { const over = overOf(c); return over ? [[c, over]] : []; }));
   for (const { c, a, b } of active) {
+    if (filters.has(c)) continue;
     if (blocked(c)) return null;
     if (c.kind === 'video' || c.kind === 'still' || even(c)) {
       footage = true;
       for (let f = a; f < b; f++) front[f - first] = Math.min(front[f - first], c.track);
     }
   }
-  for (const { c, a, b } of active) if (c.kind === 'page' && !even(c)) {
+  for (const { c, a, b } of active) if (c.kind === 'page' && !even(c) && !filters.has(c)) {
     overlay = true;
     for (let f = a; f < b; f++) if (c.track >= front[f - first]) return null;
   }
@@ -345,6 +370,18 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
   // Track zero paints last. Clips in one track paint in document order.
   for (const { c, a, b } of active.sort((x, y) => y.c.track - x.c.track)) {
     if (c.kind === 'sound') continue;
+    const over = filters.get(c);
+    if (over) {
+      // The pages are laid over the picture as one: a filter goes before them, or after.
+      const pages = active.filter(o => o.c.kind === 'page' && !even(o.c) && !filters.has(o.c)).map(o => ({ a: o.a, b: o.b, track: o.c.track }));
+      const words = overlays.map(o => ({ a: o.a, b: o.b, track: o.track }));
+      for (let f = a; f < b; f++) {
+        const on = [...pages, ...words].filter(o => f >= o.a && f < o.b), last = on.some(o => o.track > c.track);
+        if (last && on.some(o => o.track <= c.track)) return null;
+        result[f - first].push({ id: c.id, src: c.row.src, time: 0, over, opacity: stage.gain(c, at(f)), last });
+      }
+      continue;
+    }
     const layers = layersOf(c, Array.from({ length: b - a }, (_, i) => a + i), even(c));
     if (!layers) return null;
     for (const [i, layer] of layers.entries()) {
@@ -363,17 +400,17 @@ const valid = (first, last, fps, end) => Number.isSafeInteger(first) && first >=
 /** Active clips on [first, last), in document order. No media seeks, and no animation sampling but at the three frames of
  * a clip that `tries` asks for.
  * @param {import('playwright-core').Page} page @param {number} first @param {number} last @param {number} fps @param {number} end */
-export async function metalWindows(page, first, last, fps, end, captions = false, looks = false, tries = false, live = false) {
+export async function metalWindows(page, first, last, fps, end, captions = false, looks = false, tries = false, live = false, overs = false) {
   if (!valid(first, last, fps, end)) return null;
-  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: true, tries, captions, looks, live }).catch(() => null);
+  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: true, tries, captions, looks, live, overs }).catch(() => null);
   return Array.isArray(result) ? result : null;
 }
 
 /** @param {import('playwright-core').Page} page @param {number} frames @param {number} fps @param {number} end @param {number} [first]
  * @param {boolean} [captions] @param {boolean} [looks] @param {Flat} [flat] @param {boolean} [live] */
-export async function metalLayers(page, frames, fps, end, first = 0, captions = false, looks = false, flat = [], live = false) {
+export async function metalLayers(page, frames, fps, end, first = 0, captions = false, looks = false, flat = [], live = false, overs = false) {
   const last = first + frames;
   if (!valid(first, last, fps, end)) return null;
-  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: false, captions, looks, flat, live }).catch(() => null);
+  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: false, captions, looks, flat, live, overs }).catch(() => null);
   return Array.isArray(result) ? null : result;
 }

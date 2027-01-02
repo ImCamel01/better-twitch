@@ -63,8 +63,12 @@ const textVars = (/** @type {any} */ vars, max = 200) => vars && typeof vars ===
     !/[<>{};\\@]/.test(value) && !/\b(?:url|image-set|image|src|expression|var)\s*\(/i.test(value));
 const numbers = (/** @type {unknown} */ list, /** @type {number} */ n, /** @type {number} */ lo, /** @type {number} */ hi) => Array.isArray(list) && list.length === n && list.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi);
 const gradeOk = (/** @type {any} */ g) => g && typeof g === 'object' && !Array.isArray(g) && Object.keys(g).length >= 1 &&
-  Object.keys(g).every((k) => ['mix', 'sat', 'all', 'r', 'g', 'b'].includes(k)) && (g.mix === undefined || numbers(g.mix, 12, -4, 4)) &&
-  (g.sat === undefined || (typeof g.sat === 'number' && g.sat >= 0 && g.sat <= 4)) && ['all', 'r', 'g', 'b'].every((k) => g[k] === undefined || numbers(g[k], 17, 0, 1));
+  Object.keys(g).every((k) => ['mix', 'sat', 'all', 'r', 'g', 'b', 'other', 'split'].includes(k)) && (g.mix === undefined || numbers(g.mix, 12, -4, 4)) &&
+  (g.sat === undefined || (typeof g.sat === 'number' && g.sat >= 0 && g.sat <= 4)) && ['all', 'r', 'g', 'b'].every((k) => g[k] === undefined || numbers(g[k], 17, 0, 1)) &&
+  /* a second part, for some colors instead of the first */
+  (g.other === undefined ? g.split === undefined : numbers(g.split, 4, -16, 16) && numbers(g.mix, 12, -4, 4) && numbers(g.other?.mix, 12, -4, 4) && ['r', 'g', 'b'].every((k) => numbers(g[k], 17, 0, 1) && numbers(g.other[k], 17, 0, 1)));
+/** Who Harvest's own things are by (scripts/own-filters.mjs): in the library from the start, like the editor's own. */
+const OWN = 'Harvest';
 const languages = ['en', 'zh-CN', 'ja', 'ko', 'es'];
 const sha256 = (/** @type {Buffer} */ bytes) => createHash('sha256').update(bytes).digest('hex');
 const endpoint = () => (process.env.OPENFILM_COMMUNITY_LIBRARY_URL ??
@@ -245,7 +249,7 @@ function decode(json) {
     else if (!audio && !timeless) result.bundles.set(base, ['saved.json', 'files/overlay.html'].map((key) => `${base}/${key}`));
     /* its pack, or one of its own when it is listed alone */
     let pack = packOf.get(id);
-    if (pack && pack.by.toLowerCase() !== by.toLowerCase()) throw new Error('Invalid community pack');
+    if (pack && by !== OWN && pack.by.toLowerCase() !== by.toLowerCase()) throw new Error('Invalid community pack');
     if (!pack) {
       pack = { id: `${by.toLowerCase()}/${id.replace('/', '-')}`, name, about, by, version, items: [], lone: true };
       if (result.packs.some((p) => p.id === pack?.id)) throw new Error('Invalid community pack');
@@ -255,7 +259,7 @@ function decode(json) {
     pack.items.push(itemId);
     const groups = (result.groups[kind] ??= []);
     if (!groups.some((g) => g.id === pack.id)) groups.push({ id: pack.id, name: pack.name, by: pack.by });
-    const common = { id: itemId, cid: id, cat: kind, group: pack.id, name, about, tags, by, durationMs };
+    const common = { id: itemId, cid: id, cat: kind, group: pack.id, name, about, tags, ...(by === OWN ? {} : { by }), durationMs };
     result.items.push(isMedia
       ? { ...common, kind: 'file', media, ...(media === 'video' ? { poster: `${base}/poster.jpg` } : {}) }
       /* OpenFilm's text component draws a text style; a filter's picture is shown with its grade; a sticker is a page */

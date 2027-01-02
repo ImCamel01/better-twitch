@@ -73,6 +73,7 @@ import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, forgetProject, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
 import { cutoutRequest, stopTracking } from './server/cutout.mjs';
+import { enhanceRequest, stopEnhancePreviews } from './server/enhance.mjs';
 import { recentExports, rememberExport } from './server/export-history.mjs';
 import { reviewPreview } from './server/review-preview.mjs';
 import { noteExported } from './server/exported.mjs';
@@ -307,6 +308,7 @@ export const pages = FILM_PAGES;
 /** Studio stops: a running export stops (its half-made files go first), and the preview's renders and the pages drawn for frames. */
 export async function close() {
   stopTracking();
+  stopEnhancePreviews();
   const exporting = exportQueue?.stopAll();
   for (const project of await listProjects().catch(() => [])) cancelPreviews(project.path);
   await closePageFrames();
@@ -798,6 +800,13 @@ export default (studio) => {
         if (e instanceof CoverError) throw new studio.HttpError(e.status, e.message);
         throw e;
       }
+    },
+    /* a clip's picture drawn sharper by AI (enhance.mjs): how long it takes, a few seconds of it, and stopped */
+    'POST /projects/:project/enhance': async ({ req, params }) => {
+      const project = await studio.project(params.project);
+      const request = await studio.readJson(req);
+      try { return await enhanceRequest(project.path, request); }
+      catch (error) { throw new studio.HttpError(422, /** @type {Error} */ (error).message); }
     },
     'POST /projects/:project/cutout': async ({ req, params }) => {
       const project = await studio.project(params.project);

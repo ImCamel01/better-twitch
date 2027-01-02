@@ -71,7 +71,9 @@ function startServer(core) {
       }
       const file = kind === 'clip' ? core.library.get(id)?.file : kind === 'vertical' ? core.vertical?.(id)?.file
         : kind === 'find' ? core.tracker.finds.raw(id)?.file
+        : kind === 'voice' && /^[\da-f]{20}-\d{1,3}$/.test(id) ? path.join(core.voices.cache, `${id}.wav`)
         : kind === 'music' ? core.editMusic?.(id)
+        : kind === 'graphic' && /^[\w-]+$/.test(id) ? path.join(core.dataDir, 'auto-graphics', `${id}.webm`)
         : kind === 'thumb' && /^[\w-]+$/.test(id) ? path.join(core.thumbDir, `${id}.jpg`) : null;
       // A clip whose picture was never made gets one the first time it is asked for.
       if (kind === 'thumb' && file && !fs.existsSync(file)) {

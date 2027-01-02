@@ -17,6 +17,12 @@ module.exports = [
       links: 'It can also open web pages, download videos, pictures and sounds from links, and use clips from your Library. It can\'t touch other files. The sites it visits can see what it looks for.',
       all: 'It can also read, change and delete any file on this computer, run programs and use the internet freely. A bad web page could trick it into sharing or deleting your files.',
     }, words: 'ai assistant access permission internet download files computer safe sandbox privacy library' },
+  { id: 'graphicsMode', section: 'Editor', name: 'When the assistant makes motion graphics', type: 'choice', default: 'suggest', options: [['ask', 'Only when I ask'], ['suggest', 'It suggests them'], ['auto', 'On its own']],
+    help: 'Animated name tags, counters, intros and the like.', each: {
+      ask: 'It makes one when you ask, and never brings it up.',
+      suggest: 'It tells you when one would help, and only makes it after you say yes.',
+      auto: 'It adds them while it edits, and tells you so. You can take one off again.',
+    }, words: 'ai animation animated intro lower third counter overlay titles hyperframes suggest automatic' },
   { id: 'editorLive', section: 'Editor', name: 'Show the assistant editing step by step', help: 'Its cuts, captions and sounds land on the timeline one by one. Off shows them all at once.', type: 'switch', default: true, words: 'ai live playback animation timeline watch claude gpt agent' },
   { id: 'editorCaptionSize', section: 'Editor', name: 'Caption size', type: 'choice', default: 'large', options: [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], words: 'captions subtitles big text' },
   { id: 'editorCaptionLight', section: 'Editor', name: 'Light up each word as it is said', type: 'switch', default: true, words: 'captions karaoke word by word highlight' },

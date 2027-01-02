@@ -37,7 +37,7 @@ export { FileError, inside, readable } from './project-paths.mjs';
 /** Folders that hold tools and builds, not a film's pages. */
 /* folders that hold no pages of the film (a dot folder is a tool's, and never looked in; skills/ holds the project's
    skills, src/skills.mjs) */
-const SKIP = new Set(['node_modules', 'dist', 'build', 'lib', 'vendor', 'skills', ASSETS]);
+const SKIP = new Set(['node_modules', 'dist', 'build', 'lib', 'vendor', 'skills', 'graphics', ASSETS]); // graphics: the pages Harvest draws motion graphics from
 
 /** {@link readable}, or null where it would refuse: for paths a film names (a clip's src), not a person. */
 export function inProject(/** @type {string} */ root, /** @type {string} */ rel) {

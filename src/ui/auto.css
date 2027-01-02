@@ -72,3 +72,5 @@ main:has(> .auto) { overflow: hidden; }
 .auto-cards.wide { grid-template-columns: repeat(auto-fill, minmax(290px, 360px)); }
 .auto-title > .grow { flex: 1 1 380px; }
 .auto-connect > ol { margin-top: 14px; } .auto-link .auto-connect ol { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.auto-game { display: flex; align-items: center; gap: 12px; } .auto-game input[type=range] { width: 260px; max-width: none; flex: none; accent-color: var(--text); }
+.auto-voice { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); padding: 4px 10px; border-radius: 6px; background: rgb(18 18 20 / .86); font-style: normal; font-size: 12.5px; white-space: nowrap; }

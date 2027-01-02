@@ -16,7 +16,10 @@ const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0
 // A frozen frame of a video, which a layout places as it does the video.
 const isStill = (c) => /^assets\/freeze-/.test(c.src);
 const isBeep = (c) => /^assets\/beep(-2)?\.\w+$/.test(c.src);
-const isVideo = (c) => /\.(mp4|mov|webm|mkv)$/i.test(c.src);
+// A motion graphic (graphics.js): a see-through video that is laid over the film, not part of what was filmed.
+const isGraphic = (c) => /^assets\/graphic-[\w-]+\.webm$/.test(c.src);
+const graphicName = (c) => c.attrs?.['data-bt-graphic'];
+const isVideo = (c) => /\.(mp4|mov|webm|mkv)$/i.test(c.src) && !isGraphic(c);
 const clipsOf = (doc) => doc.tracks.filter((t) => !t.captions).flatMap((t) => t.clips);
 // Without the facecam copies a layout adds: they are the same moments a second time, and silent.
 const mainClips = (doc) => doc.tracks.filter((t) => !t.captions && t.attrs?.['data-kind'] !== 'cam').flatMap((t) => t.clips);
@@ -35,7 +38,7 @@ function spoken(doc, length, wordsOf) {
     for (const [i, w] of (wordsOf(c.src) || []).entries()) {
       if (w.t + w.d / 2 < s.from || w.t + w.d / 2 > s.to) continue;
       const t = E.onFilm(c, s, Math.max(w.t, s.from));
-      out.push({ t: round(s.at + t), d: round(E.onFilm(c, s, w.t + w.d) - t), w: w.w, src: c.src, i });
+      out.push({ t: round(s.at + t), d: round(E.onFilm(c, s, w.t + w.d) - t), w: w.w, src: c.src, i, ...(w.who === undefined ? {} : { who: w.who }) });
     }
   }
   return out.sort((a, b) => a.t - b.t);
@@ -147,8 +150,8 @@ function retime(doc, length, { cuts = [], speeds = [], splits = [], gaps = [] })
         parts.push({ a, b, r: ramp ? (video ? (b - a) / takes(a, b) : 1) : rate, curve: mine ? ramp.curve : null, ramp });
       }
       if (!parts.length) return [];
-      // A text page, a sticker or a picture is one thing: cut in the middle, it stays one and just gets shorter.
-      if (/\.(html|png|jpe?g|webp|gif|svg|avif)$/i.test(c.src) && !still) { const at = map(parts[0].a, true), one = { ...c, at, time: [s.from, round(s.from + map(parts.at(-1).b) - at)] }; if (!one.at) delete one.at; toLength(one); return [one]; }
+      // A text page, a sticker, a motion graphic or a picture is one thing: cut in the middle, it stays one and just gets shorter.
+      if ((isGraphic(c) || /\.(html|png|jpe?g|webp|gif|svg|avif)$/i.test(c.src)) && !still) { const at = map(parts[0].a, true), one = { ...c, at, time: [s.from, round(s.from + map(parts.at(-1).b) - at)] }; if (!one.at) delete one.at; toLength(one); return [one]; }
       // A beep covers a word, so it keeps to it: longer or shorter with the picture, and silent under a frozen frame.
       if (isBeep(c)) return parts.map((p, i) => { const at = map(p.a, true); return { ...c, id: i ? fresh(c.id) : c.id, at, time: [0, round(map(p.b) - at)] }; });
       // Music and sound effects play on at their own speed under a frozen frame or a ramp, whole.
@@ -473,6 +476,25 @@ function apply(doc, actions, ctx) {
       files[`scenes/${a.name}`] = sticker;
       place(doc, length, 'sticker', { id, src: `scenes/${a.name}/sticker.html`, at: round(at), time: [0, round(secs)], box: { x: Math.round(doc.stage.w * x - side / 2), y: Math.round(doc.stage.h * y - side / 2), w: side, h: side } });
       changes.push(`Sticker “${a.name.replace(/^bt-/, '')}” at ${clock(at)}`);
+    } else if (a.type === 'graphic') {
+      // Drawn already, by editor-graphics.js. One of the same name is swapped where it is.
+      const old = clipsOf(doc).find((c) => graphicName(c) === a.name), label = String(a.name).replace(/-/g, ' ');
+      if (a.remove) {
+        if (!old) { notes.push(`There is no motion graphic called “${label}” on the timeline.`); continue; }
+        for (const t of doc.tracks) if (!t.captions) t.clips = t.clips.filter((c) => c !== old);
+        doc.tracks = doc.tracks.filter((t) => t.captions || t.clips.length);
+        changes.push(`Motion graphic “${label}” taken off`); continue;
+      }
+      if (!isGraphic(a) || !(a.secs > 0)) continue;
+      // With only graphics on the timeline there is no video to end before: they make the length themselves.
+      const end = clipsOf(doc).some((c) => !isGraphic(c)) ? total : Infinity;
+      const at = round(within(a.at, 0, Math.max(0, Math.min(end, 3600) - 0.3), old ? old.at || 0 : 0)), secs = round(Math.min(a.secs, end - at));
+      if (secs < a.secs - 0.05) notes.push(`The video ends ${round(a.secs - secs)} s before the graphic does, so its exit isn't seen. Make it shorter or start it earlier.`);
+      if (old) for (const t of doc.tracks) if (!t.captions) t.clips = t.clips.filter((c) => c !== old);
+      doc.tracks = doc.tracks.filter((t) => t.captions || t.clips.length);
+      const used = new Set(clipsOf(doc).map((c) => c.id)); let id = old?.id || `graphic-${a.name}`; for (let n = 2; used.has(id); n++) id = `graphic-${a.name}-${n}`;
+      place(doc, length, 'graphic', { id, src: a.src, ...(at ? { at } : {}), time: [0, secs], volume: 0, attrs: { 'data-bt-graphic': a.name } });
+      changes.push(`Motion graphic “${label}” ${old ? 'changed' : 'added'} at ${clock(at)}`);
     } else if (a.type === 'layout') {
       const shape = { vertical: [1080, 1920], wide: [1920, 1080], square: [1080, 1080] }[a.shape];
       if (!shape) continue;
@@ -583,4 +605,4 @@ function styleCaptions(vtt, s = {}, own = null) {
   return out;
 }
 
-module.exports = { branded, endCard, followSpans, mainClips, apply, retime, silences, quietParts, filmSound, filmEvents, cutProblems, spoken, duration, span, styleCaptions, isVideo, isStill, clipsOf, refit, STYLES, TEXT_MOVES };
+module.exports = { branded, endCard, followSpans, mainClips, apply, retime, silences, quietParts, filmSound, filmEvents, cutProblems, spoken, duration, span, styleCaptions, isVideo, isGraphic, graphicName, isStill, clipsOf, refit, STYLES, TEXT_MOVES };

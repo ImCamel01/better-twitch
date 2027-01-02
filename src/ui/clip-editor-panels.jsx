@@ -4,6 +4,7 @@ import { FastForward, Megaphone, MicOff, Move3d, Pause, Trash2, Vibrate, ZoomIn 
 import { call, useApp, useEvent } from './lib.jsx';
 import { LayoutIcon, Source } from './shorts.jsx';
 import { drawPicture } from './short-draw.js';
+import { inkOf } from '../main/caption-presets.js';
 import { H, LAYOUTS, LOOK, W, boxes } from '../main/short-model.js';
 
 const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
@@ -12,15 +13,15 @@ function sentences(words) {
   const out = [];
   words.forEach((w, n) => {
     const last = out.at(-1), before = words[n - 1];
-    if (last && !/[.!?]$/.test(before.w) && w.t - (before.t + before.d) < 0.9 && last.length < 30) last.push(n); else out.push([n]);
+    if (last && (before.who || 0) === (w.who || 0) && !/[.!?]$/.test(before.w) && w.t - (before.t + before.d) < 0.9 && last.length < 30) last.push(n); else out.push([n]);
   });
   return out;
 }
 
 // Pick words and delete them: the video is cut with them.
 export function Words({ project, version, busy, change, quietAsked }) {
-  const [words, setWords] = useState(null), [sel, setSel] = useState(null), [edit, setEdit] = useState(null), [quiet, setQuiet] = useState(null), [fail, setFail] = useState(null), [working, setWorking] = useState(false);
-  const load = () => call('clipEditorWords', project).then((r) => { setWords(r.words); setFail(null); }, (e) => setFail(e.message));
+  const [words, setWords] = useState(null), [people, setPeople] = useState(0), [sel, setSel] = useState(null), [edit, setEdit] = useState(null), [quiet, setQuiet] = useState(null), [fail, setFail] = useState(null), [working, setWorking] = useState(false);
+  const load = () => call('clipEditorWords', project).then((r) => { setWords(r.words); setPeople(r.people && r.words.some((w) => w.who !== undefined) ? Math.min(5, Math.max(...r.words.map((w) => w.who || 0)) + 2) : 0); setFail(null); }, (e) => setFail(e.message));
   useEffect(() => { setSel(null); setQuiet(null); load(); }, [project, version]);
   const find = () => { setQuiet('looking'); call('clipEditorQuiet', project).then((r) => setQuiet(r.map((range) => ({ range, on: true }))), (e) => { setQuiet(null); setFail(e.message); }); };
   // After the reset above, so asking from the timeline's button still shows the list.
@@ -44,6 +45,11 @@ export function Words({ project, version, busy, change, quietAsked }) {
     try { await call('clipEditorFixWord', project, w.src, w.i, text); await load(); } catch (e) { setFail(e.message); }
     setWorking(false);
   };
+  const fixWho = async (list, who) => {
+    setWorking(true);
+    try { await call('clipEditorFixWho', project, list.map((n) => ({ src: words[n].src, i: words[n].i })), who); await load(); } catch (e) { setFail(e.message); }
+    setWorking(false);
+  };
   const applyQuiet = async () => { const ranges = quiet.filter((q) => q.on).map((q) => q.range); setQuiet(null); if (ranges.length) await change('Cutting the quiet parts', [{ type: 'cut', ranges }]); };
   return <div className="ce-words" tabIndex={-1} onKeyDown={(e) => { if (!edit && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); remove(); } }}>
     <div className="ce-words-bar">
@@ -55,9 +61,10 @@ export function Words({ project, version, busy, change, quietAsked }) {
       {quiet.map((q, n) => <label key={n}><input type="checkbox" checked={q.on} onChange={() => setQuiet(quiet.map((x, i) => (i === n ? { ...x, on: !x.on } : x)))} />{clock(q.range[0])} to {clock(q.range[1])} <span>{(q.range[1] - q.range[0]).toFixed(1)} s</span></label>)}
       <div className="ce-card-buttons">{quiet.length > 0 && <button className="ce-save" disabled={busy} onClick={applyQuiet}>Cut them</button>}<button onClick={() => setQuiet(null)}>Close</button></div>
     </div>}
-    <p className="ce-hint">{fail || (!words ? 'Listening to your clip…' : !words.length ? 'Nobody talks in this edit.' : 'Click a word, Shift-click another, press Delete. Double-click fixes a typo.')}{working ? ' Saving…' : ''}</p>
+    <p className="ce-hint">{fail || (!words ? 'Listening to your clip…' : !words.length ? 'Nobody talks in this edit.' : 'Click a word, Shift-click another, press Delete. Double-click fixes a typo.' + (people ? ' Wrong person? Pick another one beside the time.' : ''))}{working ? ' Saving…' : ''}</p>
     <div className="ce-script">{words && sentences(words).map((s) => <p key={s[0]}>
       <button className="ce-time" title="Pick this sentence" onClick={() => setSel([s[0], s.at(-1)])}>{clock(words[s[0]].t)}</button>
+      {people > 0 && <select className="ce-who" style={{ color: inkOf(words[s[0]].who, 'inherit') }} disabled={busy || working} aria-label="Who says this" title="Who says this. Changes the caption color" value={words[s[0]].who || 0} onChange={(e) => fixWho(s, Number(e.target.value))}>{Array.from({ length: people }, (_, k) => <option key={k} value={k}>Person {k + 1}</option>)}</select>}
       {s.map((n) => (edit === n ? <input key={n} autoFocus defaultValue={words[n].w} aria-label="Fix this word" onBlur={(e) => fix(n, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEdit(null); }} />
         : <span key={n} role="button" aria-pressed={n >= a && n <= b} onClick={(e) => pick(n, e)} onDoubleClick={() => setEdit(n)}>{words[n].w} </span>))}
     </p>)}</div>

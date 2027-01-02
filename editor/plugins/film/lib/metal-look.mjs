@@ -23,7 +23,7 @@ export const LOOK = 4 * ROWS.length + 8 * SHADOWS + CUT + 12 * MASKS + 4 * EFFEC
 const BLENDS = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light',
   'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
 const FILTERS = ['contrast', 'brightness', 'saturate', 'sepia', 'hue-rotate', 'grayscale', 'invert'];
-const BLUR = 8, DROP_SHADOW = 9;
+const BLUR = 8, DROP_SHADOW = 9, CRISP = 10;
 const MEETS = ['add', 'subtract', 'intersect', 'exclude'];
 
 const unsupported = (/** @type {string} */ what) => new Error('unsupported ' + what);
@@ -232,11 +232,17 @@ function effects(css, turned, scale) {
   const rows = [];
   let reach = 0;
   for (const op of css === 'none' ? [] : words(css)) {
-    const shadow = /^drop-shadow\((rgba?\([^)]*\)) (\S+) (\S+) (\S+)\)$/.exec(op), blur = /^blur\((\S+)\)$/.exec(op);
+    const shadow = /^drop-shadow\((rgba?\([^)]*\)) (\S+) (\S+) (\S+)\)$/.exec(op), blur = /^blur\((\S+)\)$/.exec(op), crisp = /^crisp\((\S+) ([\d.]+)\)$/.exec(op);
     if (shadow) {
       const [x, y] = turned(px(shadow[2]), px(shadow[3])), sigma = px(shadow[4]) * scale, color = ink(shadow[1]);
       rows.push(DROP_SHADOW, x, y, sigma, ...color);
       reach += Math.ceil(Math.max(Math.abs(x), Math.abs(y)) + 3 * sigma + 2);
+      continue;
+    }
+    if (crisp) { // the library's filter on a clip (look-filter.mjs crispOf): it paints no further, but needs what is beside a pixel
+      const sigma = px(crisp[1]) * scale;
+      rows.push(CRISP, sigma, Number(crisp[2]), 0);
+      reach += Math.ceil(3 * sigma + 1);
       continue;
     }
     if (blur) {

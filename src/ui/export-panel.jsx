@@ -35,6 +35,7 @@ export function ExportPanel({ project, exporting, thinking, onStart, onAgain, on
     </div> : state === 'done' ? <div className="ce-out-body">
       <video src={`${base}/clip/${mine.clip.id}`} controls preload="metadata" onLoadedMetadata={(e) => { e.target.volume = settings.volume; e.target.muted = settings.muted; }} />
       <div><strong className="out-name">{mine.clip.title}</strong><p className="num">{time(mine.clip.duration)} · {mine.clip.width} × {mine.clip.height} · {size(mine.clip.size)}</p><Place file={mine.clip.file} /></div>
+      {mine.notes?.length > 0 && <p className="bad" role="alert">{mine.notes.join(' ')} Look at it before you post it.</p>}
       <button className="primary ce-save out-go" onClick={() => show(mine.clip.id)}><FolderOpen size={16} />{SHOW}</button>
       <div className="out-also"><button onClick={() => go({ view: 'library', clip: mine.clip.id })}><Library size={15} />Open in Library</button>{onCapCut && <button onClick={() => onCapCut(mine.clip.id)}><ExternalLink size={15} />Send to CapCut</button>}</div>
       <button onClick={onAgain}>Export again</button>

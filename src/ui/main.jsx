@@ -26,7 +26,7 @@ import { Ambient } from './ambient.jsx';
 import './watch-draw.js';
 
 function Rail({ route, slim, setWide }) {
-  const { go, settings, recording, toast, downloads, space } = useApp();
+  const { go, settings, recording, toast, downloads, space, account } = useApp();
   const kick = space === 'kick', online = kick || space === 'twitch', library = space === 'library';
   const [q, setQ] = useState('');
   const input = useRef();
@@ -75,7 +75,7 @@ function Rail({ route, slim, setWide }) {
           {mine.length > 0 && <h6>Following</h6>}
           {live.map((c) => <button key={c.login} className="chan" title={`${c.name}, ${count(c.live.viewers)} watching`} aria-current={route.login === c.login ? 'page' : undefined} onClick={() => go({ view: 'watch', login: c.login })}><Avatar c={c} /><span className="grow"><strong>{c.name}</strong><span className="dim">{c.live.game || 'Live'}</span></span>{recording.includes(c.login) ? <i className="rec" title="Recording" /> : null}<span className="num dim">{count(c.live.viewers)}</span></button>)}
           {off.map((c) => <button key={c.login} className="chan off" aria-current={route.login === c.login ? 'page' : undefined} onClick={() => go({ view: 'channel', login: c.login })}><Avatar c={c} /><span className="grow"><strong>{c.name}</strong></span></button>)}
-          {!mine.length && <p className="dim small">{kick ? 'Kick streamers you follow in the app show up here.' : 'Streamers you follow show up here when they go live. Log in above to bring yours over.'}</p>}
+          {!mine.length && <p className="dim small">{kick ? 'Kick streamers you follow in the app show up here.' : `Streamers you follow show up here when they go live.${account.on ? '' : ' Log in above to bring yours over.'}`}</p>}
       </div>}
       {update?.found && (update.ready || !update.installs) && <button className="nav update" title={`Version ${update.found} is out`} onClick={() => call('updateGet')}><ArrowUpCircle size={18} />{update.ready ? 'Restart to update' : 'Download update'}</button>}
       <Nav to="settings" icon={Gear} on={route.view === 'settings'}>{space === 'editor' ? 'Editor settings' : 'Settings'}</Nav>

@@ -234,6 +234,8 @@ export async function render(args, opts = {}) {
 
 /** One go at it, and another in the headless browser when the app's own is lost on the way. */
 async function renderPass(args, opts, requestSurface) {
+  // Harvest: its setting "Use the graphics card to make videos" is off
+  if (process.env.HARVEST_NO_CHIP) opts = { ...opts, hardware: false };
   /* a page's own encoder, asked for by name, is tried in the browser it is known in */
   const app = requestSurface === true ? null : appBrowser(opts);
   try { return await renderPicture(args, opts, requestSurface, app); }

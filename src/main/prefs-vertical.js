@@ -10,7 +10,9 @@ module.exports = [
   { id: 'facecamTop', section, name: 'Facecam goes on top', type: 'switch', default: true, help: 'Turn it off to put the gameplay on top.', advanced: true },
   { id: 'verticalTag', section, name: "Show the streamer's name on the video", type: 'switch', default: false, help: 'Adds twitch.tv and their name near the bottom.', words: 'credit watermark' },
 
-  { id: 'verticalCaptions', section, name: 'Captions', type: 'switch', default: true, help: 'The words people say, on screen as they say them. The language is picked up by itself.', words: 'subtitles language' },
+  { id: 'verticalCaptions', section, name: 'Captions', type: 'switch', default: true, help: 'The words people say, on screen as they say them.', words: 'subtitles language' },
+  { id: 'captionLanguage', section, name: 'Language people speak', type: 'choice', default: 'auto', options: [['auto', 'English and other European languages'], ['other', 'Japanese, Korean, Chinese, Arabic, Hindi and others']], help: 'Used for all captions and by the Auto Clipper. European languages are told apart by themselves. The others make more mistakes, come without commas and full stops, and download a 290 MB speech model the first time. Clips are listened to again after you change this, so words you fixed in them by hand are replaced.', words: 'captions subtitles translate japanese korean chinese arabic hindi vietnamese thai turkish indonesian speech' },
+  { id: 'captionSpeakers', section, name: 'A color for each person talking', type: 'switch', default: false, help: 'Tells voices apart and gives everyone but the main talker their own caption color. The Auto Clipper is told who says what too. The first time downloads 37 MB. Everything stays on this computer.', words: 'captions speakers voices who is talking diarization labels color guest friend' },
   { id: 'captionStyle', section, name: 'Caption style', type: 'choice', default: 'pop', options: PRESETS.map((p) => [p.id, p.name]), captions: true, words: 'font subtitles look preset' },
   // Changed in the caption picker, above.
   { id: 'captionFont', section, name: 'Caption font', type: 'choice', default: '', options: [['', "The style's own"], ...Object.entries(FONTS).map(([id, f]) => [id, f.name])], when: () => false },
@@ -33,6 +35,7 @@ module.exports = [
   { id: 'swearStars', section, name: 'Star out swearing in captions', type: 'switch', default: false, words: 'censor curse' },
   { id: 'bleepWords', section, name: 'Also treat as swearing', type: 'text', default: '', max: 4000, help: 'Your own words, separated by commas.', advanced: true, words: 'censor bleep' },
   { id: 'allowWords', section, name: 'Never treat as swearing', type: 'text', default: '', max: 4000, help: 'Words to let through, separated by commas.', advanced: true, words: 'censor bleep' },
+  { id: 'gameSound', section, name: 'Game and background sound', type: 'number', default: 100, min: 0, max: 100, step: 5, unit: '%', help: 'Below 100, everything but the voices is turned down. Works for new vertical clips, Auto Clipper videos and Editor projects. Laughs and shouts can get quieter too. The first time downloads 11 MB.', words: 'voice isolate separate music noise remove game audio volume duck' },
   { id: 'levelVolume', section, name: 'Even out the volume', type: 'switch', default: true, help: 'Brings every clip to the loudness TikTok, Shorts and Reels play at.', words: 'loudness normalize audio' },
 
   { id: 'verticalGoal', section, name: 'Length you aim for', type: 'choice', default: 0, options: [[0, 'Any length'], [15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [90, '1 and a half minutes']], other: { min: 5, max: 600, unit: 'seconds' }, help: 'The editor tells you how much is left to cut.' },

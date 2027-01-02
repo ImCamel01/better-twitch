@@ -2,6 +2,7 @@
 const fsp = require('fs').promises;
 const path = require('path');
 const { tools, run } = require('./tools');
+const { encodeWith } = require('./encoder');
 
 const ff = (args, opts) => run(tools.ffmpeg, ['-hide_banner', '-nostdin', '-y', ...args], opts);
 const LEVELS = { small: ['50', '23'], high: ['68', '17'], max: ['85', '12'] }; // the Mac encoder's scale goes up, x264's goes down
@@ -9,13 +10,7 @@ let level = LEVELS.high;
 const setQuality = (name) => { level = LEVELS[name] || LEVELS.high; };
 const TAIL = ['-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
 
-// Uses the Mac's hardware encoder when there is one, otherwise x264.
-async function encode(before, out) {
-  if (process.platform === 'darwin') {
-    try { return await ff([...before, '-c:v', 'h264_videotoolbox', '-q:v', level[0], '-allow_sw', '1', ...TAIL, out]); } catch {}
-  }
-  return ff([...before, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', level[1], ...TAIL, out]);
-}
+const encode = (before, out) => encodeWith((codec) => ff([...before, ...codec, ...TAIL, out]), { mac: level[0], x264: level[1], quality: Object.keys(LEVELS).find((k) => LEVELS[k] === level) });
 
 async function join(files, out) {
   await fsp.writeFile(out, '');

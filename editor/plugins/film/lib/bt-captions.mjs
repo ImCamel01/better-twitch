@@ -86,6 +86,8 @@ var require_caption_presets = __commonJS({
     var MAX2 = 900;
     var HEX = /^#[0-9a-f]{6}$/i;
     var COLORS3 = ["#ffe14a", "#ff8a1f", "#ff5a5a", "#ff7bd5", "#4ad8ff", "#3dff7f", "#ffffff"];
+    var PEOPLE = ["#4ad8ff", "#ff9bdc", "#7dff9e", "#ffb14a"];
+    var inkOf3 = (who, own) => who > 0 ? PEOPLE[(who - 1) % PEOPLE.length] : own;
     var inkOn3 = (c) => {
       const [r2, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
       return r2 * 0.299 + g * 0.587 + b * 0.114 > 140 ? "#111111" : "#ffffff";
@@ -148,6 +150,11 @@ var require_caption_presets = __commonJS({
     var BEATS = { word: 8, hop: 12, one: 6, type: 14 };
     var beatsOf3 = (look) => BEATS[look.enter] || (look.mark === "run" ? 8 : 0);
     var steps3 = (t, from, most) => Math.max(0, Math.min(most, Math.floor((t - from) * 30 + 1e-3)));
+    function changesAt2(ids, from, words) {
+      const looks = ids.map((id) => CAPTION_STYLES3[id]).filter(Boolean), beats = Math.max(0, ...looks.map(beatsOf3)), pop = looks.some((l) => l.enter === "page") ? POP3 : 0;
+      const run = (t, n) => Array.from({ length: n }, (_, k) => t + (k + 1 - 1e-3) / 30);
+      return [...run(from, pop), ...[from, ...words].flatMap((t) => [t - 1e-6, ...run(t, beats)])];
+    }
     var SHRINK = 0.6;
     var signs = (text) => typeof Intl === "object" && Intl.Segmenter ? [...new Intl.Segmenter().segment(text)].map((x) => x.segment) : [...text];
     function pieces2(w, room, wide) {
@@ -262,13 +269,13 @@ viewportanchor:50%,${r(c.y * 100)}%`, ...vtt.regions.slice(1)],
     }
     function wordsOf3(cue, lib) {
       const out = [];
-      const walk = (nodes, t, key) => nodes.forEach((n) => {
-        const at = n.t ?? t, k = n.type === "tag" && n.classes.includes("key") ? true : n.type === "tag" && n.classes.includes("nokey") ? false : key;
-        if (n.type === "tag") return walk(n.children, at, k);
-        n.text.split(/(\s+)/).forEach((p) => {
-          if (/\n/.test(p) && out.length) out.br = true;
-          if (p.trim()) {
-            out.push({ text: p, from: at, ...k === void 0 ? {} : { key: k }, ...out.br ? { br: true } : {} });
+      const walk = (nodes, t, key, who) => nodes.forEach((n) => {
+        const at = n.t ?? t, k = n.type === "tag" && n.classes.includes("key") ? true : n.type === "tag" && n.classes.includes("nokey") ? false : key, p = n.type === "tag" && Number(n.classes.find((c) => /^who\d+$/.test(c))?.slice(3)) || who;
+        if (n.type === "tag") return walk(n.children, at, k, p);
+        n.text.split(/(\s+)/).forEach((s) => {
+          if (/\n/.test(s) && out.length) out.br = true;
+          if (s.trim()) {
+            out.push({ text: s, from: at, ...k === void 0 ? {} : { key: k }, ...p ? { who: p } : {}, ...out.br ? { br: true } : {} });
             out.br = false;
           }
         });
@@ -277,7 +284,8 @@ viewportanchor:50%,${r(c.y * 100)}%`, ...vtt.regions.slice(1)],
       delete out.br;
       return out;
     }
-    var cueText = (words, lib) => words.map((w, i) => `${w.br ? "\n" : i ? " " : ""}<${lib.vttTime(w.from)}>${w.key === void 0 ? lib.cueEscape(w.text) : `<c.${w.key ? "key" : "nokey"}>${lib.cueEscape(w.text)}</c>`}`).join("");
+    var classOf = (w) => [...w.key === void 0 ? [] : [w.key ? "key" : "nokey"], ...w.who ? [`who${w.who}`] : []].join(".");
+    var cueText = (words, lib) => words.map((w, i) => `${w.br ? "\n" : i ? " " : ""}<${lib.vttTime(w.from)}>${classOf(w) ? `<c.${classOf(w)}>${lib.cueEscape(w.text)}</c>` : lib.cueEscape(w.text)}`).join("");
     function toggleKey2(words, n, auto) {
       const on = keysOf4(words, auto), picked = words.some((w) => w.key !== void 0);
       return words.map((w, i) => ({ ...w, key: i === n ? !on.includes(i) : picked && on.includes(i) }));
@@ -293,15 +301,31 @@ viewportanchor:50%,${r(c.y * 100)}%`, ...vtt.regions.slice(1)],
       return [`${a} ${w} ${b}`, `${a} ${w} `, ` ${w} ${b}`];
     };
     function keepKeys2(vtt, marks, lib) {
-      if (!marks.some((m) => m.key !== void 0)) return vtt;
-      const want = new Map(marks.flatMap((m, i) => near(marks, i).map((k) => [k, m.key])).reverse()), cues = vtt.cues.map((q) => wordsOf3(q, lib)), all = cues.flat();
+      if (!marks.some((m) => m.key !== void 0 || m.who)) return vtt;
+      const want = new Map(marks.flatMap((m, i) => near(marks, i).map((k) => [k, m])).reverse()), cues = vtt.cues.map((q) => wordsOf3(q, lib)), all = cues.flat();
       let n = 0;
       return { ...vtt, cues: vtt.cues.map((q, k) => {
         const words = cues[k].map((w) => {
-          const key = near(all, n++).map((k2) => want.get(k2)).find((k2) => k2 !== void 0);
-          return key === void 0 ? w : { ...w, key };
+          const m = near(all, n++).map((k2) => want.get(k2)).find(Boolean);
+          return { ...w, ...m?.key === void 0 ? {} : { key: m.key }, ...m?.who ? { who: m.who } : {} };
         });
-        return words.some((w) => w.key !== void 0) ? { ...q, text: cueText(words, lib) } : q;
+        return words.some((w) => w.key !== void 0 || w.who) ? { ...q, text: cueText(words, lib) } : q;
+      }) };
+    }
+    function sayWho2(vtt, said, lib) {
+      const want = new Map(said.flatMap((m, i) => near(said, i).map((k) => [k, i])).reverse()), cues = vtt.cues.map((q) => wordsOf3(q, lib)), all = cues.flat();
+      let n = 0, at = 0;
+      const find = (i) => {
+        for (let k = at; k < Math.min(said.length, at + 3); k++) if (said[k].text === all[i].text) return k;
+        return near(all, i).map((k) => want.get(k)).find((k) => k !== void 0);
+      };
+      return { ...vtt, cues: vtt.cues.map((q, k) => {
+        const words = cues[k].map(({ who, ...w }) => {
+          const m = find(n++);
+          if (m !== void 0) at = m + 1;
+          return { ...w, ...said[m]?.who ? { who: said[m].who } : {} };
+        });
+        return words.some((w) => w.key !== void 0 || w.who) || cues[k].some((w) => w.who) ? { ...q, text: cueText(words, lib) } : q;
       }) };
     }
     function regroup2(vtt, size, lib) {
@@ -326,7 +350,7 @@ viewportanchor:50%,${r(c.y * 100)}%`, ...vtt.regions.slice(1)],
       for (const q of [...vtt.cues].sort((a, b) => a.start - b.start)) {
         const words = wordsOf3(q, lib).map((w, i, all) => ({ ...w, from: i ? w.from : q.start, end: all[i + 1]?.from ?? q.end, ...i ? {} : { id: q.id } })), before = run?.words.at(-1);
         if (!words.length) continue;
-        if (run && (q.start - before.end > 0.35 || q.settings !== run.first.settings || /[.!?…]["')]?$/.test(before.text))) flush();
+        if (run && (q.start - before.end > 0.35 || q.settings !== run.first.settings || (words[0].who || 0) !== (before.who || 0) || /[.!?…]["')]?$/.test(before.text))) flush();
         if (run) run.words.push(...words);
         else run = { first: q, words };
       }
@@ -334,7 +358,7 @@ viewportanchor:50%,${r(c.y * 100)}%`, ...vtt.regions.slice(1)],
       return { ...vtt, styles: [css], cues: out };
     }
     var cardSize2 = (text) => Number(/--bt-card: ([\d.]+)/.exec(text)?.[1]) || null;
-    module.exports = { PRESETS: PRESETS4, GROUPS: GROUPS3, CAPTION_STYLES: CAPTION_STYLES3, FIRST: FIRST2, EDITOR_WAS: EDITOR_WAS2, FONTS: FONTS4, FACES: FACES2, COLORS: COLORS3, MAX: MAX2, POP: POP3, inkOn: inkOn3, wrap: wrap3, pieces: pieces2, captionLook: captionLook4, pickLook: pickLook3, autoLook: autoLook2, brandLook: brandLook2, tidyPreset: tidyPreset2, pickKey: pickKey2, keysOf: keysOf4, toggleKey: toggleKey2, clickKey: clickKey2, autoKey: autoKey2, beatsOf: beatsOf3, steps: steps3, captionRules: captionRules2, lookFromCss: lookFromCss3, lookOfVtt: lookOfVtt2, cardVtt: cardVtt2, cardText: cardText2, cardSize: cardSize2, pickVtt: pickVtt2, wordsOf: wordsOf3, withKey: withKey2, keepKeys: keepKeys2, regroup: regroup2 };
+    module.exports = { sayWho: sayWho2, PRESETS: PRESETS4, GROUPS: GROUPS3, CAPTION_STYLES: CAPTION_STYLES3, FIRST: FIRST2, EDITOR_WAS: EDITOR_WAS2, FONTS: FONTS4, FACES: FACES2, COLORS: COLORS3, MAX: MAX2, POP: POP3, inkOn: inkOn3, inkOf: inkOf3, wrap: wrap3, pieces: pieces2, captionLook: captionLook4, pickLook: pickLook3, autoLook: autoLook2, brandLook: brandLook2, tidyPreset: tidyPreset2, pickKey: pickKey2, keysOf: keysOf4, toggleKey: toggleKey2, clickKey: clickKey2, autoKey: autoKey2, beatsOf: beatsOf3, steps: steps3, changesAt: changesAt2, captionRules: captionRules2, lookFromCss: lookFromCss3, lookOfVtt: lookOfVtt2, cardVtt: cardVtt2, cardText: cardText2, cardSize: cardSize2, pickVtt: pickVtt2, wordsOf: wordsOf3, withKey: withKey2, keepKeys: keepKeys2, regroup: regroup2 };
   }
 });
 
@@ -391,7 +415,7 @@ function drawCaptionLook(ctx, look, size, words, now, at) {
     y += r.high;
     return r.words.map((w, n) => ({ ...w, k: s.enter === "one" ? active : w.k, i, px: r.px, font: r.font, weight: r.weight, big: r.big, x: r.x + w.x, base: r.top + r.high / 2 + r.px * 0.35, last: n === r.words.length - 1 }));
   });
-  const box = s.box && { ...s.box, color: s.box.color === "tint" ? tint : s.box.color }, ink = s.box?.color === "tint" ? (0, import_caption_presets.inkOn)(tint) : s.text;
+  const box = s.box && { ...s.box, color: s.box.color === "tint" ? tint : s.box.color }, ink = s.box?.color === "tint" ? (0, import_caption_presets.inkOn)(tint) : s.text, own = (w) => s.box?.color === "tint" ? ink : (0, import_caption_presets.inkOf)(w.who, ink);
   ctx.save();
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
@@ -434,7 +458,7 @@ function drawCaptionLook(ctx, look, size, words, now, at) {
     }
   }
   const lit = (w) => s.mark === "box" || s.mark === "run" ? false : s.mark === "color" ? w.k === active || keys.includes(w.k) : s.mark === "said" || s.mark === "sing" ? w.k <= active : keys.includes(w.k);
-  const color = (w) => s.mark === "box" && w.k === active || s.mark === "run" && (w.k < active || w.k === active && part > 0.4) ? (0, import_caption_presets.inkOn)(HEXED.test(tint) ? tint : "#ffe14a") : lit(w) && s.box?.color !== "tint" ? tint : keys.includes(w.k) && s.mark === "box" ? tint : ink;
+  const color = (w) => s.mark === "box" && w.k === active || s.mark === "run" && (w.k < active || w.k === active && part > 0.4) ? (0, import_caption_presets.inkOn)(HEXED.test(tint) ? tint : "#ffe14a") : lit(w) && s.box?.color !== "tint" ? tint : keys.includes(w.k) && s.mark === "box" ? tint : own(w);
   const flat = (w) => s.mark === "box" && w.k === active || s.mark === "run" && w.k <= active;
   const draw = (w, pen) => {
     let text = w.text, scale = 1, lift = 0, alpha = 1;
@@ -567,9 +591,9 @@ function captionCanvas({ cue, text, words, layer, stage, region, lib }) {
     const ctx = canvas.getContext("2d");
     let shown = "";
     return (second) => {
-      const now = stateOf(look, page, second), key = `${now.word}.${now.pop}.${now.beat}`;
+      const now = stateOf(look, page, second), key = `${now.word}.${look.enter === "page" ? now.pop : 0}.${now.beat}`;
       if (key === shown) return false;
-      shown = key;
+      shown = canvas.dataset.at = key;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(canvas.width / W2, 0, 0, canvas.height / H2, 0, 0);
@@ -842,7 +866,7 @@ function captionGrid(host, first) {
 var CSS_ID = (s) => String(s).replace(/["\\]/g, "\\$&");
 
 // <stdin>
-var { PRESETS: PRESETS3, GROUPS: GROUPS2, CAPTION_STYLES: CAPTION_STYLES2, FIRST, EDITOR_WAS, FONTS: FONTS3, FACES, COLORS: COLORS2, MAX, POP: POP2, inkOn: inkOn2, wrap: wrap2, pieces, captionLook: captionLook3, pickLook: pickLook2, autoLook, brandLook, tidyPreset, pickKey, keysOf: keysOf3, toggleKey, clickKey, autoKey, beatsOf: beatsOf2, steps: steps2, captionRules, lookFromCss: lookFromCss2, lookOfVtt, cardVtt, cardText, cardSize, pickVtt, wordsOf: wordsOf2, withKey, keepKeys, regroup } = import_caption_presets3.default;
+var { sayWho, PRESETS: PRESETS3, GROUPS: GROUPS2, CAPTION_STYLES: CAPTION_STYLES2, FIRST, EDITOR_WAS, FONTS: FONTS3, FACES, COLORS: COLORS2, MAX, POP: POP2, inkOn: inkOn2, inkOf: inkOf2, wrap: wrap2, pieces, captionLook: captionLook3, pickLook: pickLook2, autoLook, brandLook, tidyPreset, pickKey, keysOf: keysOf3, toggleKey, clickKey, autoKey, beatsOf: beatsOf2, steps: steps2, changesAt, captionRules, lookFromCss: lookFromCss2, lookOfVtt, cardVtt, cardText, cardSize, pickVtt, wordsOf: wordsOf2, withKey, keepKeys, regroup } = import_caption_presets3.default;
 export {
   CAPTION_STYLES2 as CAPTION_STYLES,
   COLORS2 as COLORS,
@@ -866,9 +890,11 @@ export {
   cardSize,
   cardText,
   cardVtt,
+  changesAt,
   clickKey,
   drawCaptionLook,
   drawCaptionOn,
+  inkOf2 as inkOf,
   inkOn2 as inkOn,
   keepKeys,
   keysOf3 as keysOf,
@@ -880,6 +906,7 @@ export {
   pickVtt,
   pieces,
   regroup,
+  sayWho,
   stateOf,
   steps2 as steps,
   tidyPreset,

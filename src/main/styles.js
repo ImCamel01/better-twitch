@@ -15,13 +15,13 @@ const line = (s, n = 200) => String(s || '').replace(/\s+/g, ' ').trim().slice(0
 
 // opening, zooms, hook, moments, ending: a sentence each, or '' for the AI to decide.
 // every: seconds between cuts, 0 for hardly any, null to decide. pause: the longest silence that stays, or null.
-// length: [from, to] in seconds, or null. zoom, text: false when the style has none. captions: { style, words, y }, style 'auto' or 'off' too.
+// length: [from, to] in seconds, or null. zoom, text: false when the style has none. graphics: true when its clips may get a motion graphic. captions: { style, words, y }, style 'auto' or 'off' too.
 function tidyGuide(g) {
   if (!g || typeof g !== 'object') return null;
   const from = tidyNum(g.length?.[0], 3, 175, 1), to = tidyNum(g.length?.[1], 5, 180, 1), c = g.captions || {};
   return {
     ...Object.fromEntries(WORDS.map(([k]) => [k, line(g[k])])), every: tidyNum(g.every, 0, 30, 0.5), pause: tidyNum(g.pause, 0.2, 3), length: from !== null && to !== null ? [Math.min(from, to), Math.max(Math.min(from, to) + 2, from, to)] : null,
-    zoom: g.zoom !== false, text: g.text !== false,
+    zoom: g.zoom !== false, text: g.text !== false, graphics: g.graphics === true,
     captions: { style: c.style === 'off' || CAPTION_STYLES[c.style] ? c.style : 'auto', words: tidyNum(c.words, 1, 8, 1), y: tidyNum(c.y, 0.05, 0.95, 0.01) },
   };
 }

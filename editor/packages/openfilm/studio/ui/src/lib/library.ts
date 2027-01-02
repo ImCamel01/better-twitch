@@ -21,6 +21,9 @@ export interface Grade {
   r?: number[];
   g?: number[];
   b?: number[];
+  /** A second mix and curves, for some colors instead of the first, and which (openfilm/color FilterGrade). */
+  other?: { mix: number[]; r: number[]; g: number[]; b: number[] };
+  split?: number[];
 }
 
 /** What a path names OpenFilm's library by, as `saved/` names Saved. */
@@ -173,6 +176,9 @@ let index: LibraryIndex | null = null;
 let reading: Promise<LibraryIndex | null> | null = null;
 let readAt = 0;
 const listeners = new Set<() => void>();
+
+/** A look's CSS filter for a picture as small as a card: what makes one crisper (the film plugin's crispSteps) is sized for a whole stage, and would be harsh on it. */
+export const smallFilter = (filter: string | undefined) => filter?.replace(/(stdDeviation=')[\d.]+/, '$1' + '0.25');
 
 /* a look's CSS filter (its `grade` drawn), as the plugin that grades a film's pictures says it (studio/parts
    `library.lookFilter`): for the index as it is read, and again once that plugin gives it */

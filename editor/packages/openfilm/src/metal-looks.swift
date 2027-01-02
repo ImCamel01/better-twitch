@@ -316,6 +316,23 @@ kernel void blur(texture2d<float, access::read> from [[texture(0)]], texture2d<f
     }
     to.write(sum / weight, id);
 }
+// Crisper: how each pixel differs from the picture blurred, added to it. Colours alone, whatever shows of them.
+kernel void crisp(texture2d<float, access::read> from [[texture(0)]], texture2d<float, access::read> soft [[texture(1)]],
+                  texture2d<float, access::write> to [[texture(2)]], constant float& gain [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+    float4 ink = from.read(id), round = soft.read(id);
+    if (ink.a > 0 && round.a > 0) ink.rgb = saturate(ink.rgb / ink.a * (1 + gain) - round.rgb / round.a * gain) * ink.a;
+    to.write(ink, id);
+}
+// The picture so far through a table, and laid back over itself.
+kernel void taken(constant uint& width [[buffer(1)]], device const uchar4* picture [[buffer(2)]], device const packed_float3* table [[buffer(4)]],
+                  constant uint4& edges [[buffer(5)]], texture2d<float, access::write> to [[texture(0)]], uint2 id [[thread_position_in_grid]]) {
+    to.write(float4(graded(float3(picture[id.y * width + id.x].zyx) / 255, table, edges), 1), id);
+}
+kernel void returned(texture2d<float, access::read> from [[texture(0)]], constant float& opacity [[buffer(0)]],
+                     constant uint& width [[buffer(1)]], device uchar4* output [[buffer(2)]], uint2 id [[thread_position_in_grid]]) {
+    device uchar4& at = output[id.y * width + id.x];
+    at = uchar4(uchar3(round(saturate(mix(float3(at.xyz) / 255, from.read(id).bgr, opacity)) * 255)), at.w);
+}
 // A shadow under what cast it: the blurred coverage, moved and filled.
 kernel void shadow(texture2d<float, access::read> from [[texture(0)]], texture2d<float> soft [[texture(1)]],
                    texture2d<float, access::write> to [[texture(2)]], constant float4& how [[buffer(0)]],
@@ -494,7 +511,7 @@ final class Still {
 final class Looks {
     private enum LookError: Error { case plan, device }
     private let device: MTLDevice
-    private let look, clear, straighten, aside, tone, resize, blur, shadow, laid, around, opened, together: MTLComputePipelineState
+    private let look, clear, straighten, aside, tone, resize, blur, shadow, laid, around, opened, together, crisp, taken, returned: MTLComputePipelineState
     let halve: MTLComputePipelineState
     /// Pictures painted aside. A frame's are free for the next one: the chip takes their work in order.
     private var spare = [MTLTexture]()
@@ -520,6 +537,9 @@ final class Looks {
         around = try made("around")
         opened = try made("opened")
         together = try made("together")
+        crisp = try made("crisp")
+        taken = try made("taken")
+        returned = try made("returned")
         halve = try made("halve")
     }
 
@@ -651,6 +671,32 @@ final class Looks {
         run(encoder, together, buffer, width, MTLSize(width: width, height: height, depth: 1))
     }
 
+    private func crisper(_ picture: MTLTexture, _ middle: SIMD2<Float>, _ reach: Float, _ gain: Float, _ encoder: MTLComputeCommandEncoder) throws -> MTLTexture {
+        let soft = try softened(picture, middle, reach, encoder), next = try borrow(picture.width, picture.height)
+        set(gain, encoder, 0)
+        pass(encoder, crisp, [picture, soft], to: next)
+        giveBack(soft)
+        return next
+    }
+
+    /// All of the picture so far through a table, which is set already, and crisper; as much of that as `opacity` says.
+    func over(reach: Float, gain: Float, opacity: Float, on encoder: MTLComputeCommandEncoder, _ buffer: MTLBuffer, width: Int, height: Int) throws {
+        guard (0...16).contains(reach), (0...8).contains(gain), (0...1).contains(opacity) else { throw LookError.plan }
+        let size = MTLSize(width: width, height: height, depth: 1)
+        var picture = try borrow(width, height)
+        encoder.setTexture(picture, index: 0)
+        run(encoder, taken, buffer, width, size)
+        if reach > 0, gain > 0 {
+            let next = try crisper(picture, SIMD2(Float(width), Float(height)) / 2, reach, gain, encoder)
+            giveBack(picture)
+            picture = next
+        }
+        encoder.setTexture(picture, index: 0)
+        set(opacity, encoder, 0)
+        run(encoder, returned, buffer, width, size)
+        giveBack(picture)
+    }
+
     /// Its grade's tables are set already.
     func draw(_ values: [Float], _ first: MTLTexture, _ second: MTLTexture, on encoder: MTLComputeCommandEncoder, _ buffer: MTLBuffer,
               width: Int, height: Int) throws {
@@ -680,6 +726,9 @@ final class Looks {
             let step = steps[i]
             if step[0] == 8 {
                 if step[1] > 0 { take(try softened(picture, middle, step[1], encoder)) }
+                i += 1
+            } else if step[0] == 10 {
+                if step[1] > 0 { take(try crisper(picture, middle, step[1], step[2], encoder)) }
                 i += 1
             } else if step[0] == 9 {
                 guard i + 1 < steps.count else { throw LookError.plan }

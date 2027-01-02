@@ -13,12 +13,15 @@ const { tools, run } = require('./tools');
 const { fileFor, folderFor, factsOf, projectsIn, release } = require('./saves');
 const { clean } = require('./names');
 const { Projects, slug } = require('./projects');
+const { idFor, ready } = require('./editor-mend');
 const { ownName, theirs } = require('./own-name');
 const { move, left } = require('./projects-move');
+const { graphicOf, pageOf } = require('./auto-graphics');
 const chat = require('./editor-chat');
 const M = require('./short-model');
 const cutter = require('./cutter');
 const A = require('./editor-actions'), { styleCaptions } = A;
+const { lookOver, notesOf, damaged } = require('./finished');
 const { cardText, cardSize, titlePage } = require('./card-look');
 const P = require('./caption-presets');
 const captionsApi = require('./captions-api');
@@ -42,7 +45,7 @@ function film(clips, shape) {
   const rows = clips.map((c) => {
     const k = Math.min(W / (c.width || W), H / (c.height || H)), w = Math.round((c.width || W) * k), h = Math.round((c.height || H) * k);
     const skip = c.start || 0;
-    const row = `  <video id="${attr(c.name)}" src="assets/${attr(c.name)}.mp4${skip ? `#t=${skip}` : ''}"${at ? ` at="${num(at)}"` : ''} style="left: ${Math.round((W - w) / 2)}px; top: ${Math.round((H - h) / 2)}px; width: ${w}px; height: ${h}px"></video>`;
+    const row = `  <video id="${attr(idFor(c.name))}" src="assets/${attr(c.name)}.mp4${skip ? `#t=${skip}` : ''}"${at ? ` at="${num(at)}"` : ''} style="left: ${Math.round((W - w) / 2)}px; top: ${Math.round((H - h) / 2)}px; width: ${w}px; height: ${h}px"></video>`;
     at += c.duration - skip;
     return row;
   });
@@ -88,6 +91,7 @@ function retitle(doc, dir, from, ctx) {
 
 class ClipEditor {
   constructor({ core, window, claude = {} }) {
+    this.loud = new Map(); // projects whose game sound could not be turned down, and why: told once
     this.claude = claude; this.undos = new Map(); this.redos = new Map();
     this.core = core; this.window = window; this.view = null; this.current = null; this.busy = null;
     this.data = app.getPath('userData');
@@ -203,7 +207,8 @@ class ClipEditor {
     return true;
   }
 
-  async bring(id, clipIds, meta) {
+  // game: how loud all but the voices is (voices.js). Below 1 the project gets a copy of the clip with that sound.
+  async bring(id, clipIds, meta, game = (this.core.settings.gameSound ?? 100) / 100, parts = null) {
     const assets = path.join(this.dir(id), 'assets'), added = [];
     await fsp.mkdir(assets, { recursive: true });
     for (const clipId of clipIds) {
@@ -211,7 +216,11 @@ class ClipEditor {
       if (!c || !fs.existsSync(c.file)) continue;
       let name = slug(c.title);
       for (let n = 2; meta.clips.some((x) => x.name === name) || fs.existsSync(path.join(assets, `${name}.mp4`)); n++) name = `${slug(c.title)}-${n}`;
-      await this.attach(id, { name }, c.file);
+      // A long video would take minutes and a second copy of it on the disk. It, and one where it fails, keeps its sound, and the page says so.
+      let lower = game < 1;
+      if (lower && c.duration > 30 * 60) { lower = false; this.loud.set(id, `“${c.title}” is longer than 30 minutes, so its game sound is not turned down here.`); }
+      if (lower) lower = await this.core.voices.quieter(c.file, game, path.join(assets, `${name}.mp4`), { parts }).then(() => true, async (e) => { console.error('voices', e.message); await fsp.rm(path.join(assets, `${name}.mp4`), { force: true }); this.loud.set(id, /no sound|matches no streams/.test(e.stderr || e.message) ? null : `The game sound of “${c.title}” could not be turned down, so it is as loud as in the clip.`); return false; });
+      if (!lower) await this.attach(id, { name }, c.file);
       const out = await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=start_time', '-of', 'csv=p=0', c.file]).catch(() => null);
       const late = Number.parseFloat(out?.stdout) || 0;
       const one = { id: clipId, ...(late > 0.02 && late < 0.5 ? { start: num(late + 0.005) } : {}), name, file: c.file, title: c.title, duration: c.duration, width: c.width, height: c.height, fps: c.fps };
@@ -305,7 +314,7 @@ class ClipEditor {
     const s = await this.core.api.shortGet(clipId), from = M.tidy(edit || s.edit, s.clip.duration);
     const called = title || from.title || s.clip.title, id = this.store.newId(called), meta = { from: `short-${id}`, clips: [], hidden: true }, shape = M.SHAPES[from.shape] ? from.shape : 'vertical';
     await this.store.make(called, meta, id);
-    const [clip] = await this.bring(id, [clipId], meta).catch(async (e) => { await fsp.rm(this.dir(id), { recursive: true, force: true }); throw e; });
+    const [clip] = await this.bring(id, [clipId], meta, from.audio.game, from.parts).catch(async (e) => { await fsp.rm(this.dir(id), { recursive: true, force: true }); throw e; });
     if (!clip) { await fsp.rm(this.dir(id), { recursive: true, force: true }); throw new Error("That clip isn't in the library anymore."); }
     meta.name = title || from.title || clip.title;
     meta.captionStyle = { size: 'large', highlight: from.captions.color, y: Math.round(from.captions.y * 100), words: from.captions.words };
@@ -331,9 +340,16 @@ class ClipEditor {
     const parts = whole, tm = M.timing({ parts }, 1000), first = parts[0].a, last = Math.max(...parts.map((p) => p.b));
     const hook = from.hook.on && from.title.trim() ? [{ type: 'text', text: from.title, from: on(first), to: on(from.hook.secs && from.hook.secs < tm.total ? M.toSource(tm, from.hook.secs) : last), card: { ...from.hook, color: from.captions.color } }] : [];
     const tag = from.tag.on && from.tag.text.trim() ? [{ type: 'text', text: from.tag.text, from: on(first), to: on(last), card: { tag: true, y: from.tag.y } }] : [];
-    const swears = from.audio.bleep === 'off' ? [] : (s.words || []).filter((w) => M.bleeped(w)).map((w) => [on(w.t), on(w.t + w.d)]);
+    const swears = from.audio.bleep === 'off' ? [] : M.hushes(s.words).map(([a, b]) => [on(a), on(b)]);
     await chat.perform(this, id, [{ type: 'frame', layout: from.layout, cam: from.cam, game: from.game, frame: from.frame, camTop: from.camTop, camShare: from.camShare, pip: from.pip, shape: from.shape, edge: true }, ...zooms, ...tag, ...hook, ...(swears.length ? [{ type: 'bleep', ranges: swears, silent: from.audio.bleep === 'mute' }] : []), ...speeds, ...(cuts.length ? [{ type: 'cut', ranges: cuts }] : []), ...(from.follow && from.layout === 'fill' ? [{ type: 'follow', on: true, paths: { [`assets/${clip.name}.mp4`]: from.follow } }] : [])]);
     if (from.captions.on) await chat.perform(this, id, [{ type: 'captions', on: true }]).catch(() => {});
+    const drawn = graphicOf(this.core, from);
+    if (drawn) {
+      const name = 'clip-graphic', src = `assets/graphic-${name}-${Date.now().toString(36)}.webm`;
+      await fsp.copyFile(drawn.file, path.join(this.dir(id), src));
+      await fsp.cp(path.dirname(pageOf(this.core, drawn.id)), path.join(this.dir(id), 'graphics', name), { recursive: true }).catch(() => {});
+      await chat.perform(this, id, [{ type: 'graphic', name, src, at: drawn.at, secs: drawn.secs }]);
+    }
     if (from.brand) {
       // Taken off again, the captions get the look they would have had without it.
       const { style, color } = M.prefsOf(this.core.settings).look.captions, now = this.meta(id), { font, text, ...plain } = from.captions;
@@ -477,6 +493,7 @@ class ClipEditor {
       OPENFILM_LIBRARY_URL: await this.mirror(), OPENFILM_API_URL: nowhere, OPENFILM_COMMUNITY_URL: nowhere,
       OPENFILM_NO_STATS: '1', OPENFILM_NO_UPDATE_CHECK: '1', OPENFILM_DISABLE_ACCOUNT_VIEW: '1', OPENFILM_NO_BROWSER: '1',
       PLAYWRIGHT_BROWSERS_PATH: path.join(this.data, 'editor-browser'),
+      ...(this.core.settings.chipExport === false ? { HARVEST_NO_CHIP: '1' } : {}),
     };
   }
   async cli(args, cwd, onText, started) {
@@ -554,6 +571,8 @@ class ClipEditor {
     if (auto && meta.auto !== auto) throw failure('not its own', "The project that was found isn't this clip's, so it was not opened.");
     this.stock();
     const missing = await this.relink(id);
+    const mended = await this.lib('film-doc').then((m) => ready(this.dir(id), m.readFilmFile)).catch((e) => { console.error('clip editor mend', e.message); return null; });
+    if (mended === 'back') { const now = this.meta(id); this.keep(id, { ...now, chat: [...(now.chat || []), { role: 'claude', text: 'The timeline of this project was damaged, so I put back the last version that worked. The newest changes may be missing.' }].slice(-40) }); }
     const url = await this.address(id);
     if (this.wanted !== id) return STALE;
     const own = (await fsp.readFile(path.join(this.dir(id), '.openfilm', 'id'), 'utf8').catch(() => '')).trim();
@@ -576,7 +595,8 @@ class ClipEditor {
     const tell = this.core.captionsChanged = () => this.view?.webContents.executeJavaScript(captionsApi.tell(this.core, this.plainStyle())).catch(() => {});
     tell();
     const html = await fsp.readFile(path.join(this.dir(id), 'film.html'), 'utf8');
-    return { id, name: meta.name, oldLook: !!meta.auto && !meta.card && !!this.core.api.autoGet(meta.auto), brand: this.brandOn(id, html), follows: /data-bt-follow="1"/.test(html), shape: shapeOf(html), missing, ...this.facts(meta), length: await chat.length(this, id).catch(() => null) };
+    const loud = this.loud.get(id) || null; this.loud.delete(id);
+    return { id, name: meta.name, loud, oldLook: !!meta.auto && !meta.card && !!this.core.api.autoGet(meta.auto), brand: this.brandOn(id, html), follows: /data-bt-follow="1"/.test(html), shape: shapeOf(html), missing, ...this.facts(meta), bare: !/<(video|audio|img|iframe)\b/.test(html), length: await chat.length(this, id).catch(() => null) };
   }
 
   // Tells the page each time the editor has written a change to disk, and when a missing video turned up.
@@ -686,6 +706,7 @@ class ClipEditor {
     for (const type of ['keyDown', 'keyUp']) this.view.webContents.sendInputEvent({ type, keyCode: 'Z', modifiers });
   }
 
+  colored(meta) { return meta.card ? !!meta.card.captions.who : !!this.core.settings.captionSpeakers; }
   // asked: what this change says about their look. A file made now gets the plain look first; one that was there keeps its own.
   async captions(id, asked = {}) {
     const meta = this.meta(id), dir = this.dir(id), folder = path.join(dir, 'captions');
@@ -696,15 +717,21 @@ class ClipEditor {
     // As many words at once as was asked, else as the captions have now.
     const size = asked.words || Number(/--bt-words: (\d+)/.exec(Object.values(before).join())?.[1]) || (asked.style && P.CAPTION_STYLES[asked.style]?.words) || meta.captionStyle?.words || this.core.settings.editorCaptionWords, marks = [];
     const fill = asked.fill ? ['--fill', JSON.stringify(asked.fill)] : [];
+    // Each person's words in their own color, when the card or the settings ask for it and it is known who talks.
+    const who = this.colored(meta);
     let done = 0;
+    const said = []; // every word again with who says it
     for (const c of meta.clips) {
       const kept = await chat.saved(this, c.id);
-      let words = kept?.length ? kept : await this.core.api.shortListen(c.id).catch((e) => { if (/no sound/.test(e.message)) return []; throw e; });
+      let words = kept?.length && (meta.card || !this.core.api.shortOtherLanguage?.(c.id)) ? kept : await this.core.api.shortListen(c.id).catch((e) => { if (/no sound/.test(e.message)) return []; throw e; });
+      // Heard before colors for people were asked for.
+      if (who && words.length && words.every((w) => w.who === undefined)) words = await this.core.api.shortWho(c.id, words).catch((e) => { console.error('who', e.message); return words; });
       if (!words.length || !fs.readFileSync(path.join(dir, 'film.html'), 'utf8').includes(`assets/${c.name}.mp4`)) continue;
-      marks.push(...words.map((w) => ({ text: w.w, key: w.key })));
+      said.push(...words.map((w) => ({ text: w.w, ...(who && w.who ? { who: w.who } : {}) })));
+      marks.push(...words.map((w) => ({ text: w.w, key: w.key, ...(who && w.who ? { who: w.who } : {}) })));
       if (meta.card?.mask) words = words.map((w) => (M.bleeped(w) ? { ...w, w: M.mask(w.w) } : w));
       if (meta.card) {
-        await fsp.writeFile(path.join(dir, 'assets', `${c.name}.vtt`), exactVtt(M.clipPages(words, c === meta.clips[0] && meta.card.parts, size)));
+        await fsp.writeFile(path.join(dir, 'assets', `${c.name}.vtt`), exactVtt(M.clipPages(words, c === meta.clips[0] && meta.card.parts, size, who)));
         await this.cli(['film', 'captions', `assets/${c.name}.mp4`, '--exact', ...fill], dir); done++;
         continue;
       }
@@ -723,8 +750,9 @@ class ClipEditor {
       if (style) text = styledText(text, style, this.core.settings.captionPresets);
       text = text.replace(/--bt-words: \d+/, `--bt-words: ${size}`);
       // Words made to stand out by hand stay so when their captions are written again.
-      const keys = before[f] ? CAPTION_LIB.readVtt(before[f]).cues.flatMap((q) => P.wordsOf(q, CAPTION_LIB)) : marks;
-      if (keys.some((k) => k.key !== undefined)) text = CAPTION_LIB.writeVtt(P.keepKeys(CAPTION_LIB.readVtt(text), keys, CAPTION_LIB));
+      const keys = before[f] ? CAPTION_LIB.readVtt(before[f]).cues.flatMap((q) => P.wordsOf(q, CAPTION_LIB)).map(({ who: _, ...w }) => w) : marks;
+      if (keys.some((k) => k.key !== undefined || k.who)) text = CAPTION_LIB.writeVtt(P.keepKeys(CAPTION_LIB.readVtt(text), keys, CAPTION_LIB));
+      if (before[f] && (said.some((w) => w.who) || /<c\.[^>]*who\d/.test(text))) text = CAPTION_LIB.writeVtt(P.sayWho(CAPTION_LIB.readVtt(text), said, CAPTION_LIB));
       text = styleCaptions(text, look, look.size ? ownSizeOf(text) || cardSize(text) : null);
       if (text !== was) await fsp.writeFile(file, text);
     }
@@ -801,7 +829,7 @@ class ClipEditor {
   async exportPlan(id) {
     const meta = this.meta(id), s = this.core.settings, first = meta.clips[0], source = (first && this.core.library.get(first.id)) || { channel: null };
     const size = SIZE.exec(await fsp.readFile(path.join(this.dir(id), 'film.html'), 'utf8')), full = size && [Number(size[1]), Number(size[2])];
-    const own = Math.max(0, ...meta.clips.map((c) => c.fps || 0)) || 30;
+    const own = Math.max(0, ...meta.clips.map((c) => c.fps || 0)) || (meta.clips.length ? 30 : 60); // without a clip it is all graphics, which are smoother at 60
     return { meta, source, full, scale: full && s.editorSize !== 'source' ? Number(s.editorSize) / Math.min(...full) : 1, own, fps: s.editorFps || own, title: clean(meta.name, 100) || first?.title || 'Untitled' };
   }
   // For the Export panel: what you get, where it goes, the newest export that is still there, and the one being made now.
@@ -834,17 +862,20 @@ class ClipEditor {
       const args = ['film', 'render', '--out', part, '--fps', String(fps)];
       if (this.core.settings.editorLevel || meta.card?.level) args.push('--loudness', '-14');
       if (scale !== 1) args.push('--scale', String(scale));
-      let from = null;
+      let from = null, frames = 0;
       await this.cli(args, dir, (t) => {
         const m = [...t.matchAll(/(\d+)\s*\/\s*(\d+)\s*frames/g)].at(-1);
         if (!m || x.stopped) return;
         const done = Number(m[1]), all = Number(m[2]), now = Date.now();
+        frames = all;
         if (!from && done) from = { done, now };
         const spent = from ? now - from.now : 0;
         this.exportSay({ state: 'making', percent: Math.min(99, Math.floor((100 * done) / all)), left: spent > 4000 && done > from.done ? Math.round(((all - done) * spent) / (done - from.done) / 1000) : null });
       }, () => { if (x.stopped) this.busy?.kill(); });
       goOn();
       this.exportSay({ state: 'finishing', percent: 100, left: null });
+      const seen = await lookOver(part, { secs: frames / fps, sound: meta.clips.length > 0 });
+      if (seen.broken && seen.broken !== 'it has no sound') throw damaged(seen.broken);
       file = await fileFor(this.core, 'clip', { ...factsOf(source), title });
       await fsp.copyFile(part, file);
       const { login, channel, stream_key, stream_title, stream_at, game, start_ms, hook } = source;
@@ -852,7 +883,7 @@ class ClipEditor {
       await this.learned(id).catch((e) => console.error('style', e.message));
       this.keep(id, this.meta(id)); // as it is now: it can have been talked about or renamed meanwhile
       const { chat, ...clip } = made;
-      end = { state: 'done', clip };
+      end = { state: 'done', clip, notes: notesOf(seen) };
       return clip;
     } catch (e) {
       end = x.stopped ? { state: 'stopped' } : { state: 'failed', error: e.message };
@@ -923,6 +954,7 @@ class ClipEditor {
       clipEditorArrow: (id, redo) => chat.arrow(this, id, redo),
       clipEditorWords: (id) => chat.transcript(this, id),
       clipEditorFixWord: (id, src, i, text) => chat.fixWord(this, id, src, i, text),
+      clipEditorFixWho: (id, list, who) => chat.fixWho(this, id, list, who),
       clipEditorQuiet: (id) => chat.quiet(this, id),
       clipEditorBrand: (id, brandId) => this.brand(id, brandId),
       clipEditorFacecam: (id) => chat.facecam(this, this.meta(id)),
@@ -931,6 +963,7 @@ class ClipEditor {
       // video: the finished video it was asked for from. One the Auto Clipper made has an edit of its own.
       clipEditorFromShort: (clipId, video) => { const s = video && this.core.api.autoList().shorts.find((x) => x.vertical === video); return s ? this.fromAuto(s.id) : this.fromShort(clipId); },
       clipEditorFromAuto: (id) => this.fromAuto(id),
+      clipEditorGraphics: async (id) => ({ tool: this.core.graphics.state(), list: require('./editor-graphics').listed((await chat.load(this, id)).doc) }),
     };
     // These touch no project's files, and placing the view can't wait.
     const now = ['clipEditorBounds', 'clipEditorClicked', 'clipEditorTool', 'clipEditorBench', 'clipEditorMore', 'clipEditorCaptionSettings', 'clipEditorClaude', 'clipEditorChatStop', 'clipEditorChatNow', 'clipEditorPicked', 'clipEditorExportStop', 'projectsPlace'];

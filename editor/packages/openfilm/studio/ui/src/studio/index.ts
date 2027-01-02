@@ -507,7 +507,7 @@ export type SavedTaken = Awaited<ReturnType<typeof api.takeSaved>>;
  * thing with a model from it (asset-generation: `GenerationActions`, a slot's state, its prompt and file).
  */
 export {
-  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, inLibrary, itemByCid, libraryDragItem, libraryItemByFolder, librarySoundByFile, libraryUrl, nameOf, pageUrl,
+  BUILT_IN, TEXT_COMPONENT, builtInItem, defaultTextWords, inLibrary, itemByCid, smallFilter, libraryDragItem, libraryItemByFolder, librarySoundByFile, libraryUrl, nameOf, pageUrl,
   posterUrl, prepareLibraryItem, prepareTemplatePreview, previewUrl, sampleWords, setAdded, templatePreviewUrl, type LibraryIndex, type LibraryItem,
 } from '@/lib/library';
 export { titleInFilm } from '@/lib/title-page';

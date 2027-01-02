@@ -6,7 +6,7 @@ const path = require('path');
 const { OfflineRecognizer } = require('sherpa-onnx-node');
 const { wordsFrom, chunks } = require('./speech-words');
 
-const [dir, pcm] = process.argv.slice(2);
+const [dir, pcm, kind] = process.argv.slice(2);
 const RATE = 16000;
 const file = (end) => path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith(end)) || end);
 const config = path.join(dir, 'ort.config');
@@ -14,8 +14,8 @@ const config = path.join(dir, 'ort.config');
 const recognizer = new OfflineRecognizer({
   featConfig: { sampleRate: RATE, featureDim: 80 },
   modelConfig: {
-    transducer: { encoder: file('encoder.int8.onnx'), decoder: file('decoder.int8.onnx'), joiner: file('joiner.int8.onnx') },
-    tokens: file('tokens.txt'), modelType: 'nemo_transducer', debug: 0,
+    ...(kind === 'other' ? { omnilingual: { model: file('model.int8.onnx') } } : { transducer: { encoder: file('encoder.int8.onnx'), decoder: file('decoder.int8.onnx'), joiner: file('joiner.int8.onnx') }, modelType: 'nemo_transducer' }),
+    tokens: file('tokens.txt'), debug: 0,
     numThreads: Math.max(1, Math.min(4, os.cpus().length - 2)), provider: fs.existsSync(config) ? `cpu:${config}` : 'cpu',
   },
 });

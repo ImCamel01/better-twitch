@@ -5,6 +5,7 @@ const path = require('path');
 
 const FRESH = 20 * 60000; // follows, subs and Turbo are read again after this long
 const WEB_CLIENT = 'kimne78kx3ncx6brgo4mv6wki5h1ko'; // the id twitch.tv itself uses
+const SOON = 5 * 60000; // and after this long when the follows didn't come
 const RECENT = 12;
 
 class Account {
@@ -80,12 +81,14 @@ class Account {
   forgetRecent() { this.saved.recent = []; this.store(); this.send(); }
 
   // Twitch answers some account questions only for its own site's id, so that is the second try.
-  async ask(query, variables) {
+  // It also puts errors next to a good answer: "service error" for each followed channel that is gone, with everyone else there.
+  // part(data) picks what the question was about. When that is there, the errors don't matter.
+  async ask(query, variables, part = () => null) {
     let first = null;
     for (const id of [undefined, WEB_CLIENT]) {
       try {
         const body = await this.core.twitch.post({ query, variables: variables || {} }, id);
-        if (!body.errors?.length) return body.data || {};
+        if (!body.errors?.length || (body.data && part(body.data))) return body.data || {};
         first ||= new Error(body.errors[0].message);
       } catch (e) { first ||= e; }
     }
@@ -99,7 +102,7 @@ class Account {
     const problems = [];
     const part = async (name, fn) => { try { return await fn(); } catch (e) { problems.push(`${name}: ${e.message}`); return undefined; } };
     try {
-      const me = await this.ask('query { currentUser { id login displayName chatColor profileImageURL(width: 150) } }').catch((e) => ({ error: e }));
+      const me = await this.ask('query { currentUser { id login displayName chatColor profileImageURL(width: 150) } }', {}, (d) => d.currentUser?.login).catch((e) => ({ error: e }));
       if (!still()) return;
       if (me.error && !(me.error.status === 401 || /authorization.*invalid/i.test(me.error.message))) { problems.push(`account: ${me.error.message}`); return; } // offline or a hiccup: try again later
       const u = me.currentUser;
@@ -109,7 +112,7 @@ class Account {
       this.send();
       const [turbo, follows] = await Promise.all([
         part('turbo', async () => (await this.ask('query { currentUser { hasTurbo } }')).currentUser?.hasTurbo),
-        part('follows', () => this.readFollows()),
+        part('follows', () => this.readFollows((some) => { if (still() && !this.follows.length) this.follows = some; })),
       ]);
       if (!still()) return;
       this.turbo = turbo ?? null;
@@ -118,7 +121,7 @@ class Account {
       const subs = await part('subs', () => this.readSubs());
       if (!still()) return;
       if (subs) this.subs = subs;
-      this.readAt = Date.now();
+      this.readAt = Date.now() - (follows ? 0 : FRESH - SOON);
     } finally {
       if (still()) {
         this.loading = false; this.problems = problems;
@@ -137,36 +140,39 @@ class Account {
     this.apply();
   }
 
-  async readFollows() {
-    const out = [];
+  // When it breaks off halfway, keep(list) gets what came until then.
+  async readFollows(keep) {
+    const out = [], logins = () => [...new Set(out)];
     for (let after = null, page = 0; page < 20; page++) {
-      const f = (await this.ask('query($a: Cursor) { currentUser { follows(first: 100, after: $a) { edges { cursor node { login } } pageInfo { hasNextPage } } } }', { a: after })).currentUser?.follows;
-      if (!f) { if (!page) throw new Error('Twitch sent no list.'); break; }
-      out.push(...f.edges.map((e) => e.node?.login).filter(Boolean));
-      after = f.edges.at(-1)?.cursor;
+      const d = await this.ask('query($a: Cursor) { currentUser { follows(first: 100, after: $a) { edges { cursor node { login } } pageInfo { hasNextPage } } } }', { a: after }, (x) => x.currentUser?.follows?.edges?.length)
+        .catch((e) => { keep(logins()); throw e; });
+      const f = d.currentUser?.follows;
+      if (!f?.edges) { keep(logins()); throw new Error('Twitch sent no list.'); }
+      out.push(...f.edges.map((e) => e?.node?.login).filter(Boolean));
+      after = f.edges.findLast((e) => e?.cursor)?.cursor;
       if (!f.pageInfo?.hasNextPage || !after) break;
     }
-    return [...new Set(out)];
+    return logins();
   }
 
   async readSubs() {
     const out = [];
     for (let i = 0; i < this.follows.length; i += 50) {
-      const d = await this.ask('query($l: [String!]) { users(logins: $l) { login self { subscriptionBenefit { id } } } }', { l: this.follows.slice(i, i + 50) });
+      const d = await this.ask('query($l: [String!]) { users(logins: $l) { login self { subscriptionBenefit { id } } } }', { l: this.follows.slice(i, i + 50) }, (x) => x.users?.some(Boolean));
       out.push(...(d.users || []).filter((u) => u?.self?.subscriptionBenefit).map((u) => u.login));
     }
     return out;
   }
 
   async games() {
-    const d = await this.ask('query { currentUser { followedGames(first: 24, type: ALL) { nodes { name displayName viewersCount boxArtURL(width: 144, height: 192) } } } }');
+    const d = await this.ask('query { currentUser { followedGames(first: 24, type: ALL) { nodes { name displayName viewersCount boxArtURL(width: 144, height: 192) } } } }', {}, (x) => x.currentUser?.followedGames?.nodes?.length);
     return (d.currentUser?.followedGames?.nodes || []).filter(Boolean).map((g) => ({ name: g.name, title: g.displayName, viewers: g.viewersCount || 0, art: g.boxArtURL })).sort((a, b) => b.viewers - a.viewers);
   }
 
   async videos() {
     const d = await this.ask(`query { currentUser { followedVideos(first: 12, types: [ARCHIVE], sort: TIME) { edges { node {
-      id title lengthSeconds publishedAt status game { displayName } previewThumbnailURL(width: 440, height: 248) owner { login displayName } } } } } }`);
-    return (d.currentUser?.followedVideos?.edges || []).map((e) => e.node).filter((v) => v?.owner && v.status !== 'RECORDING').map((v) => ({
+      id title lengthSeconds publishedAt status game { displayName } previewThumbnailURL(width: 440, height: 248) owner { login displayName } } } } } }`, {}, (x) => x.currentUser?.followedVideos?.edges?.length);
+    return (d.currentUser?.followedVideos?.edges || []).map((e) => e?.node).filter((v) => v?.owner && v.status !== 'RECORDING').map((v) => ({
       id: v.id, title: v.title || 'Untitled stream', duration: v.lengthSeconds, publishedAt: v.publishedAt, game: v.game?.displayName || '', preview: v.previewThumbnailURL, login: v.owner.login, name: v.owner.displayName }));
   }
 }

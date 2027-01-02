@@ -185,14 +185,16 @@ export function AccountHome({ popular, onGame }) {
     popular,
   };
   const order = ['live', 'recent', 'games', 'videos', 'offline', 'popular'], show = [settings.homeFirst, ...order.filter((k) => k !== settings.homeFirst)].filter((k) => !settings.homeHidden.includes(k));
-  const followsFailed = account.problems.some((p) => p.startsWith('follows'));
+  const failed = account.problems.find((p) => p.startsWith('follows: '))?.slice(9), some = account.follows.length > 0;
+  const summary = account.loading && !some ? 'Getting your streamers from Twitch' : total ? `${live.length} of ${total} streamers you follow ${live.length === 1 ? 'is' : 'are'} live`
+    : some ? 'Looking up who is live' : me && !failed ? 'You are not following anyone yet' : ''; // only when Twitch really said so
   return <>
     <header className="me">{me && <Avatar c={me} s={64} />}<div className="grow"><h1>{me?.name || 'Your Twitch'}</h1>
-      <p>{account.loading && !account.follows.length ? 'Getting your streamers from Twitch' : total ? `${live.length} of ${total} streamers you follow ${live.length === 1 ? 'is' : 'are'} live` : 'You are not following anyone yet'}{account.turbo && <span className="has-turbo">Turbo is on</span>}</p></div>
+      <p>{summary}{account.turbo && <span className="has-turbo">Turbo is on</span>}</p></div>
       <button aria-expanded={edit} onClick={() => setEdit(!edit)}><SlidersHorizontal size={16} />Customize</button></header>
     {edit && <Customize onClose={() => setEdit(false)} />}
     {!me && !account.loading && <Empty title="Couldn't reach your Twitch account">It tries again by itself in a minute. Watching and clipping still work. <button onClick={() => call('accountRefresh')}>Try now</button></Empty>}
-    {me && followsFailed && <Empty title="Couldn't load who you follow">Twitch didn't send the list. <button onClick={() => call('accountRefresh')}>Try again</button></Empty>}
+    {me && failed && <Empty title={some ? "Couldn't load everyone you follow" : "Couldn't load who you follow"}>Twitch didn't send {some ? 'the whole' : 'the'} list ({failed.replace(/\.$/, '')}). The app tries again by itself in a few minutes. <button onClick={() => call('accountRefresh')}>Try again</button></Empty>}
     <TurboTip />
     {show.map((k) => <Part key={k}>{parts[k]}</Part>)}
   </>;
@@ -230,7 +232,7 @@ export function AccountSettings() {
   const out = act(async () => { await call('signOut'); const a = await call('account'); setAccount(a); setSignedIn(a.on); toast({ text: 'Signed out. Your login is gone from this computer.' }); });
   return <div className="account-set">
     <Modes />
-    {account.on && <p>Logged in as <strong>{account.profile?.name || 'your account'}</strong>{account.turbo === true && ', with Turbo'}{account.turbo === false && ', without Turbo'}. Subscribed to {account.subs.length} of the {account.follows.length} channels you follow.</p>}
+    {account.on && <p>Logged in as <strong>{account.profile?.name || 'your account'}</strong>{account.turbo === true && ', with Turbo'}{account.turbo === false && ', without Turbo'}. {account.follows.length > 0 && `Subscribed to ${account.subs.length} of the ${account.follows.length} channels you follow.`}</p>}
     <div className="row wrap">
       {account.on && <button onClick={act(async () => { const n = await call('importFollows'); toast({ text: n ? `Copied ${n} streamers. They show up in incognito too now.` : 'They are all in your list already' }); })}>Copy my follows to incognito</button>}
       {account.recent.length > 0 && <button onClick={act(() => call('forgetRecent'))}>Clear channels I watched</button>}

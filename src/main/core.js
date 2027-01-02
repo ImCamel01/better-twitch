@@ -18,6 +18,8 @@ const { loadEmotes } = require('./emotes');
 const { startServer } = require('./server');
 const { tools } = require('./tools');
 const cutter = require('./cutter');
+const { setChip } = require('./encoder');
+const { setCheck } = require('./finished');
 const { libraryApi } = require('./library-api');
 const { downloadsApi } = require('./downloads-api');
 const { fixStreamers } = require('./clip-streamers');
@@ -70,6 +72,8 @@ class Core extends EventEmitter {
     if (saved.openEditorOn) { if (saved.startApp === 'editor') saved.startApp = saved.openEditorOn; delete saved.openEditorOn; }
     this.settings = { ...REMEMBERED, clipsDir, ...saved, ...prefs.defaults(), ...prefs.valid(saved) };
     cutter.setQuality(this.settings.encodeQuality);
+    setChip(this.settings.chipExport);
+    setCheck(this.settings.checkExports);
     this.library = new Library(path.join(dataDir, 'library.db'));
     this.ytdlp = new YtDlp(dataDir);
     this.youtube = new YouTube(this);
@@ -209,6 +213,8 @@ class Core extends EventEmitter {
       Object.assign(this.settings, ok);
       if (ok.watchQuality) this.settings.quality = {};
       if (ok.encodeQuality) cutter.setQuality(ok.encodeQuality);
+      if ('checkExports' in ok) setCheck(ok.checkExports);
+      if ('chipExport' in ok) setChip(ok.chipExport);
       if (ok.bufferMinutes) for (const [n, r] of this.recorders) if (!r.light) { r.windowMs = ok.bufferMinutes * 60000; this.chats.get(n).keepMs = r.windowMs; }
       this.save(); this.emit('settings', ok);
       return this.settings;
@@ -366,7 +372,7 @@ class Core extends EventEmitter {
     this.lingers.forEach(clearTimeout);
     for (const n of this.recorders.keys()) this.saveStream(n);
     for (const d of this.downloads.values()) d.abort.abort();
-    this.speech.stop(); this.sounds.stop();
+    this.speech.stop(); this.sounds.stop(); this.graphics.close();
     for (const c of this.chats.values()) c.close();
     await Promise.all([...this.recorders.values()].map((r) => r.stop()));
     this.server?.closeAllConnections(); this.server?.close();

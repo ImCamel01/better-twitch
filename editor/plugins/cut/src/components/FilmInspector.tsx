@@ -71,6 +71,7 @@ import { InspectorEditable, InspectorReadOnly, InspectorWorkspace } from './Insp
 import type { PreviewRenderControl } from '../editor/use-preview-renders';
 import { VideoEffectsSection, type BeautyPortraitCapturer, type VisionStatusReader } from './VideoEffectsSection';
 import type { EffectsHost } from './inspector-effects';
+import { EnhanceSection, enhanceOf, type EnhanceHost } from './EnhanceDialog';
 import { PictureQualitySection, SmoothSlowRow, useProcessed, type ProcessedReader } from './PictureQualitySection';
 
 /** A change of a layer's words (kept as its `text` override). `expect` is what it said before: painted back on refusal. */
@@ -239,6 +240,7 @@ export const FilmInspector = React.memo(function FilmInspector({
   effectsHost,
   visionPreview,
   processedStatus,
+  enhanceHost,
 }: {
   onTrack?: TrackOpener;
   /** Follows something through a file's pictures (filmApi.follow). */
@@ -250,6 +252,8 @@ export const FilmInspector = React.memo(function FilmInspector({
   visionPreview?: PreviewRenderControl;
   /** Where a video clip's processed copy stands (PictureQualitySection). */
   processedStatus?: ProcessedReader;
+  /** AI enhance's window, and a copy of it stopped (EnhanceDialog). */
+  enhanceHost?: EnhanceHost;
   element: StageElement | null;
   /** The clips selected on the timeline. A layer picked on the picture wins: one selection at a time. */
   clips?: readonly TimelineBlock[];
@@ -439,7 +443,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(propsHostOf ? { propsHostOf } : {})}
             {...(motion ? { motion } : {})}
             {...(rate ? { fps: rate.fps } : {})}
-            onTrack={onTrack} {...(onFollow ? { onFollow } : {})} visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(processedStatus ? { processedStatus } : {})} {...(effectsHost ? { effectsHost } : {})}
+            onTrack={onTrack} {...(onFollow ? { onFollow } : {})} visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(processedStatus ? { processedStatus } : {})} {...(enhanceHost ? { enhanceHost } : {})} {...(effectsHost ? { effectsHost } : {})}
           />
         ) : many && shot ? (
           <ShotPanel
@@ -469,7 +473,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(sound ? { sound } : {})}
             {...(playhead ? { playhead } : {})}
             {...(propsHostOf ? { propsHostOf } : {})}
-            onTrack={onTrack} {...(onFollow ? { onFollow } : {})} visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(processedStatus ? { processedStatus } : {})} {...(effectsHost ? { effectsHost } : {})}
+            onTrack={onTrack} {...(onFollow ? { onFollow } : {})} visionStatus={visionStatus} visionPortrait={visionPortrait} visionPreview={visionPreview} {...(processedStatus ? { processedStatus } : {})} {...(enhanceHost ? { enhanceHost } : {})} {...(effectsHost ? { effectsHost } : {})}
           />
         ) : many ? (
           <MultiClipPanel
@@ -487,6 +491,7 @@ export const FilmInspector = React.memo(function FilmInspector({
             {...(motionSection ? { motionSection } : {})}
             {...(motion ? { motion } : {})}
             {...(processedStatus ? { processedStatus } : {})}
+            {...(enhanceHost ? { enhanceHost } : {})}
             {...(visionStatus ? { visionStatus } : {})}
           />
         ) : transition ? (
@@ -1408,7 +1413,7 @@ function effectsToAll(host: EffectsHost, own: readonly string[], commit: (edits:
  */
 function ClipPanel({
   block, onMain, speedFloor, geometry, stage, onEdit, onPreviewClip, onAnimate, pageChangesOf, replaceEntries, onChangeVoice, onReselect, onPlayClip, templateSection, motionSection, clipLookOf, onPreviewLook, onStartCrop, onEditMask, maskAsk,
-  onMaskAsked, fades, volumeKeys, sound, playhead, propsHostOf, motion, fps = 30, onTrack, onFollow, visionStatus, visionPortrait, visionPreview, processedStatus, colorHost, effectsHost,
+  onMaskAsked, fades, volumeKeys, sound, playhead, propsHostOf, motion, fps = 30, onTrack, onFollow, visionStatus, visionPortrait, visionPreview, processedStatus, enhanceHost, colorHost, effectsHost,
 }: {
   colorHost?: ColorHost;
   effectsHost?: EffectsHost;
@@ -1421,6 +1426,8 @@ function ClipPanel({
   visionStatus?: VisionStatusReader;
   visionPortrait?: BeautyPortraitCapturer;
   processedStatus?: ProcessedReader;
+  /** AI enhance's window, and a copy of it stopped (EnhanceDialog). */
+  enhanceHost?: EnhanceHost;
   visionPreview?: PreviewRenderControl;
   fades?: ReadonlyMap<string, FadeMs>;
   motion?: ClipMotionHost;
@@ -1577,6 +1584,7 @@ function ClipPanel({
           ) : null}
           {/* how it comes in, goes out and moves while shown */}
           {motionSection?.([block])}
+          {look && footage && enhanceHost && block.src ? <EnhanceSection look={look} parts={[enhancePartOf(block)]} status={processed} host={enhanceHost} /> : null}
           {look ? (
             <>
               {words ? null : (
@@ -1597,7 +1605,7 @@ function ClipPanel({
               </AppearanceSection>
               <EffectsSection look={look} t={t} stroke={!words} shadow={!words} />
               {/* what is done from frame to frame: a still has one */}
-              {footage ? <PictureQualitySection look={look} status={processed} /> : null}
+              {footage ? <PictureQualitySection look={look} status={look.common(enhanceOf) ? null : processed} /> : null}
               {block.kind === 'video' && block.clipId ? (
                 <VideoEffectsSection look={look} clipIds={[block.clipId]} still={Boolean(block.src && filmSrcIsStill(block.src))} clip={{ loc: target!.loc, id: block.clipId, ...(own ? { ratio: own.w / own.h } : {}) }}
                   openTrack={trackIn(block, onTrack)} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview}
@@ -2375,7 +2383,7 @@ function placedOf(block: TimelineBlock, stage: { w: number; h: number }): Placed
  */
 function ShotPanel({
   shot, blocks, geometry, stage, onEdit, onPreviewClip, onStartCrop, manySpeedOf, pageChangesOf, replaceEntries, templateSection, motionSection, clipLookOf, onPreviewLook,
-  colorHost, onEditMask, maskAsk, onMaskAsked, fades, volumeKeys, sound, playhead, propsHostOf, onTrack, onFollow, visionStatus, visionPortrait, visionPreview, processedStatus, effectsHost,
+  colorHost, onEditMask, maskAsk, onMaskAsked, fades, volumeKeys, sound, playhead, propsHostOf, onTrack, onFollow, visionStatus, visionPortrait, visionPreview, processedStatus, enhanceHost, effectsHost,
   motion, fps = 30,
 }: {
   shot: WholeShot<TimelineBlock>;
@@ -2383,7 +2391,7 @@ function ShotPanel({
   stage: { w: number; h: number };
   onEdit?: (edits: ClipEdit[]) => Promise<string | null>;
 } & Pick<React.ComponentProps<typeof ClipPanel>, 'geometry' | 'onStartCrop' | 'onPreviewClip' | 'pageChangesOf' | 'replaceEntries' | 'templateSection' | 'motionSection' | 'clipLookOf' | 'onPreviewLook'
-  | 'colorHost' | 'onEditMask' | 'maskAsk' | 'onMaskAsked' | 'fades' | 'volumeKeys' | 'sound' | 'playhead' | 'propsHostOf' | 'onTrack' | 'onFollow' | 'visionStatus' | 'visionPortrait' | 'visionPreview' | 'processedStatus' | 'effectsHost'
+  | 'colorHost' | 'onEditMask' | 'maskAsk' | 'onMaskAsked' | 'fades' | 'volumeKeys' | 'sound' | 'playhead' | 'propsHostOf' | 'onTrack' | 'onFollow' | 'visionStatus' | 'visionPortrait' | 'visionPreview' | 'processedStatus' | 'enhanceHost' | 'effectsHost'
   | 'motion' | 'fps'>
   & Pick<React.ComponentProps<typeof MultiClipPanel>, 'manySpeedOf'>) {
   const t = useT();
@@ -2511,13 +2519,14 @@ function ShotPanel({
         />
       ) : null}
       {motionSection?.(pieces)}
+      {look && footage && enhanceHost && main.src ? <EnhanceSection look={look} parts={pieces.map(enhancePartOf)} status={processed} host={enhanceHost} /> : null}
       {look ? (
         <>
           {words ? null : <CropSection look={look} t={t} fit={video} framing={video} box={box} own={own} {...(onStartCrop && video ? { onStartCrop } : {})} />}
           {video ? <BackdropSection look={look} t={t} whole={!geo || coversStage(geo)} hidden={hidesStage(look, main, geo)} {...backdropOnAll(colorHost, pieces.map((b) => b.clipId))} /> : null}
           <AppearanceSection look={look} t={t} radius={!words} {...opacityKeys(keys, t)}>{fading}</AppearanceSection>
           <EffectsSection look={look} t={t} stroke={!words} shadow={!words} />
-          {footage ? <PictureQualitySection look={look} status={processed} /> : null}
+          {footage ? <PictureQualitySection look={look} status={look.common(enhanceOf) ? null : processed} /> : null}
           {video ? (
             <VideoEffectsSection look={look} clipIds={[main.clipId!]} still={filmSrcIsStill(main.src!)} clip={{ loc: seen.loc!, id: seen.clipId!, ...(own ? { ratio: own.w / own.h } : {}) }}
               openTrack={trackIn(one, onTrack)} readStatus={visionStatus} capturePortrait={visionPortrait} previewControl={visionPreview}
@@ -2590,9 +2599,12 @@ const saidEdit = (loc: string, next: readonly unknown[]): ClipEdit => ({ loc, pr
  * there), they align to each other and space out evenly; their look and their volume change on all at once; lines of
  * words, their letters too. "Mixed" where they differ.
  */
+/** The part of its video a clip plays, source seconds. */
+const enhancePartOf = (block: TimelineBlock) => ({ block, from: (block.inMs ?? 0) / 1000, to: partEndMs(block) / 1000 });
 function MultiClipPanel({
-  blocks, manySpeedOf, onEdit, stage, clipLookOf, onPreviewLook, fades, sound, templateSection, motionSection, motion, colorHost, processedStatus, visionStatus, propsHostOf,
+  blocks, manySpeedOf, onEdit, stage, clipLookOf, onPreviewLook, fades, sound, templateSection, motionSection, motion, colorHost, processedStatus, enhanceHost, visionStatus, propsHostOf,
 }: {
+  enhanceHost?: EnhanceHost;
   /** Their keyframes: a mask changed on all of them is changed along all of its move. */
   motion?: ClipMotionHost;
   /** How they come in, go out and move while shown: one motion for all of them (ClipMotionSection); null when one takes none. */
@@ -2785,6 +2797,7 @@ function MultiClipPanel({
         </SpeedSection>
       ) : null}
       {onEdit ? motionSection?.(blocks, true) : null}
+      {look && footage && enhanceHost && blocks.every((b) => b.src && b.clipId) ? <EnhanceSection look={look} parts={blocks.map(enhancePartOf)} status={processed} host={enhanceHost} /> : null}
       {look ? (
         <>
           {blocks.every((b) => b.kind === 'video') ? (
@@ -2795,7 +2808,7 @@ function MultiClipPanel({
           ) : null}
           <AppearanceSection look={look} t={t} radius={!words}>{fading}</AppearanceSection>
           <EffectsSection look={look} t={t} stroke={!words} shadow={!words} />
-          {footage ? <PictureQualitySection look={look} status={processed} /> : null}
+          {footage ? <PictureQualitySection look={look} status={look.common(enhanceOf) ? null : processed} /> : null}
           {blocks.every((b) => b.kind === 'video' && b.clipId) ? <VideoEffectsSection look={look} clipIds={blocks.map((b) => b.clipId!)} readStatus={visionStatus} /> : null}
           <MaskSection look={look} t={t} boxes={placed.map((p) => (p ? { w: p.w, h: p.h } : null))} each={each} />
           {colorHost && blocks.every((b) => b.kind === 'video' && b.clipId) ? (

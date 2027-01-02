@@ -12,11 +12,12 @@
  * layer (video-lut.mjs), before the others'.
  */
 import { FINISH, inLayer } from './film-doc.mjs';
+import { crispSteps } from './look-filter.mjs';
 import { pictureInBox } from './video-fill.mjs';
 
 /** @typedef {{ sharpen: number, clarity: number, grain: number, vignette: number }} Finish */
 /** @typedef {{ x: number, y: number, w: number, h: number }} Rect */
-/** @typedef {{ el: HTMLElement, id: string, kind: string, css?: string, moves?: boolean, w: number, h: number, nw: number, nh: number, placed?: { w: number, h: number }, finishes?: readonly number[] }} Clip `finishes`: the layers of its color whose finish is one filter on it, in their order (left out: the first) */
+/** @typedef {{ el: HTMLElement, id: string, kind: string, css?: string, moves?: boolean, w: number, h: number, nw: number, nh: number, placed?: { w: number, h: number }, finishes?: readonly number[], crisp?: { reach: number, gain: number } | null }} Clip `crisp`: how crisp its library filter makes it (look-filter.mjs crispOf); `finishes`: the layers of its color whose finish is one filter on it, in their order (left out: the first) */
 
 const NAMES = /** @type {(keyof Finish)[]} */ (Object.keys(FINISH));
 /** What names a finish, in a style, the film's rules or its keyframes. */
@@ -93,12 +94,13 @@ function corners() {
   return (cornerPicture = canvas.toDataURL('image/png'));
 }
 
-/** The filter that draws `all`, one after another. `u`: a px of LONG in the clip's own px. @param {string} id @param {Finish | readonly Finish[]} all @param {number} u @param {Rect} rect @param {number} seed */
-export function finishMarkup(id, all, u, rect, seed) {
+/** The filter that draws `all`, one after another, after what its library filter does (`crisp`). `u`: a px of LONG in the clip's own px. @param {string} id @param {Finish | readonly Finish[]} all @param {number} u @param {Rect} rect @param {number} seed @param {Clip['crisp']} [crisp] */
+export function finishMarkup(id, all, u, rect, seed, crisp) {
   /** @type {string[]} */
   const steps = [];
   let from = 'SourceGraphic';
   let n = 0;
+  if (crisp) { steps.push(crispSteps(from, { ...crisp, reach: crisp.reach * u }, 'crisp')); from = 'crisp'; }
   const mix = (/** @type {string} */ a, /** @type {string} */ b, /** @type {number[]} */ [k2, k3, k4]) => {
     const out = `m${n++}`;
     steps.push(`<feComposite in="${a}" in2="${b}" operator="arithmetic" k1="0" k2="${num(k2)}" k3="${num(k3)}" k4="${num(k4)}" result="${out}"/>`);
@@ -157,7 +159,7 @@ export function drawFinish(c, stage, t) {
   const read = `${c.css ?? ''}\0${c.el.className}\0${c.finishes ?? ''}`;
   const css = getComputedStyle(c.el);
   const v = state && !c.moves && state.read === read ? state.value : (c.finishes ?? [1]).flatMap((n) => finishOf(css, n) ?? []);
-  if (!v?.length) return clearFinish(c);
+  if (!v?.length && !c.crisp) return clearFinish(c);
   const fresh = !state;
   if (!state) {
     state = { id: `of-finish-${++made}`, svg: aside(), key: '', noise: [], seed: -1, read, value: v };
@@ -167,12 +169,12 @@ export function drawFinish(c, stage, t) {
   state.value = v;
   const local = c.kind === 'page' && c.placed && c.placed.w > 0 ? c.nw / c.placed.w : 1;
   const u = Math.max(stage.w, stage.h) / LONG * local;
-  const rect = v.some((f) => f.vignette) ? pictureRect(c, css) : { x: 0, y: 0, w: 1, h: 1 };
-  const seed = v.some((f) => f.grain) ? seedAt(t) : 0;
-  const key = JSON.stringify([v, num(u), rect]);
+  const rect = v?.some((f) => f.vignette) ? pictureRect(c, css) : { x: 0, y: 0, w: 1, h: 1 };
+  const seed = v?.some((f) => f.grain) ? seedAt(t) : 0;
+  const key = JSON.stringify([v, num(u), rect, c.crisp]);
   if (state.key !== key) {
     state.key = key;
-    state.svg.innerHTML = finishMarkup(state.id, v, u, rect, seed);
+    state.svg.innerHTML = finishMarkup(state.id, v ?? [], u, rect, seed, c.crisp);
     state.noise = [...state.svg.querySelectorAll('[data-grain]')];
   } else if (state.seed !== seed) for (const noise of state.noise) noise.setAttribute('seed', String(seed));
   state.seed = seed;

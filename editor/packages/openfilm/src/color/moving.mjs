@@ -126,6 +126,10 @@ function softened(op, k) {
     return { ...op, slope: /** @type {number[]} */ (op.slope).map((v) => between(1, v, k)), offset: /** @type {number[]} */ (op.offset).map((v) => v * k), power: /** @type {number[]} */ (op.power).map((v) => between(1, v, k)), saturation: between(1, /** @type {number} */ (op.saturation), k) };
   }
   if (op.type === 'lut1d') { const n = /** @type {number} */ (op.size); return { ...op, values: /** @type {ArrayLike<number>} */ (op.values).length === n * 3 ? Array.from(/** @type {ArrayLike<number>} */ (op.values), (v, i) => between(Math.floor(i / 3) / (n - 1), v, k)) : op.values }; }
+  if (op.type === 'lut3d') {
+    const n = /** @type {number} */ (op.size), own = [n * n, n, 1];
+    return { ...op, values: Float32Array.from(/** @type {ArrayLike<number>} */ (op.values), (v, i) => between((Math.floor(Math.floor(i / 3) / own[i % 3]) % n) / (n - 1), v, k)) };
+  }
   return op;
 }
 
